@@ -1,6 +1,7 @@
 node_modules/
 dist/
 data/
+GUIA_DETALLADA.md
 .DS_Store
 Thumbs.db
 *.log
