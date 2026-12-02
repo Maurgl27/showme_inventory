@@ -1,7 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+function cleanEnv(val: unknown): string {
+  return String(val ?? '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/[\r\n\t\s]+/g, '');
+}
+
+const supabaseUrl = cleanEnv(import.meta.env.VITE_SUPABASE_URL);
+const supabaseKey = cleanEnv(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
 
