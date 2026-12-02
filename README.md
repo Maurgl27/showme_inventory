@@ -1,21 +1,26 @@
-# ShowMe Inventory
+# ShowMe Inventory (Online — Vercel + Supabase)
 
-Aplicación web local de gestión de inventario patrimonial, control de movimientos y generación de etiquetas QR.
+Aplicación web multiusuario de gestión de inventario patrimonial, control de movimientos, adjuntos privados y generación de etiquetas QR.
 
-## Funcionalidades
-- **Gestión de Activos:** Alta, edición, búsqueda y filtrado por categoría y estado.
-- **Trazabilidad:** Registro de movimientos, salidas a campo, mantenimientos y devoluciones.
-- **Adjuntos Locales:** Carga de fotografías y comprobantes asociados a cada ítem.
-- **Estadísticas:** Resumen valorizado por categoría y gráficos de distribución.
-- **Etiquetas QR:** Generación e impresión de etiquetas con modo offline, red local o URL personalizada.
-- **Excel:** Importación y exportación en formatos `.xlsx` y `.csv`.
+## Stack
+- **Frontend:** React + TypeScript + Vite + Tailwind CSS (listo para Vercel)
+- **Backend / Datos:** Supabase (PostgreSQL con RLS, Auth y Storage privado)
 
-## Requisitos
-- Node.js 22.5 o superior.
+## Variables de entorno requeridas
+Configurar en `.env.local` (desarrollo) o en Vercel Project Settings → Environment Variables:
 
-## Uso local
+```env
+VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+```
+
+## Ejecución local
 ```bash
 npm install
+npm run dev
+```
+
+## Compilación para producción
+```bash
 npm run build
-npm start
 ```

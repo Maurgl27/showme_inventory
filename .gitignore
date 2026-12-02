@@ -1,7 +1,11 @@
 node_modules/
 dist/
 data/
+.env
+.env.local
+.env.*.local
 GUIA_DETALLADA.md
+CAMBIOS_ONLINE_SUPABASE.md
 .DS_Store
 Thumbs.db
 *.log

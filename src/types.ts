@@ -34,6 +34,7 @@ export interface ItemAttachment {
   file_size: number;
   attachment_type: 'foto' | 'factura';
   created_at: string;
+  signed_url?: string;
 }
 
 export interface ItemMovement {
@@ -45,7 +46,7 @@ export interface ItemMovement {
   location: string;
   notes: string;
   movement_date: string;
-  is_resolved: number;
+  is_resolved: boolean | number;
   created_at: string;
   item_description?: string;
   item_category?: string;

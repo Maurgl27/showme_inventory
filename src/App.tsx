@@ -9,10 +9,14 @@ import {
   Moon,
   Leaf,
   Menu,
-  X
+  X,
+  LogOut
 } from 'lucide-react';
+import type { Session } from '@supabase/supabase-js';
 import type { Category, InventoryItem, ItemMovement, StatsResponse, TabKey } from './types';
 import { api } from './api';
+import { supabase } from './lib/supabase';
+import { LoginScreen } from './components/LoginScreen';
 import { InventoryView } from './components/InventoryView';
 import { MovementsView } from './components/MovementsView';
 import { StatsView } from './components/StatsView';
@@ -22,6 +26,8 @@ import { MovementModal } from './components/MovementModal';
 import { ItemDetailModal } from './components/ItemDetailModal';
 
 export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>('inventory');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -85,6 +91,24 @@ export default function App() {
   }, [notify]);
 
   useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthLoading(false);
+    });
+
+    const {
+      data: { subscription }
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthLoading(false);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    setLoading(true);
     refreshAll();
     // Deep link from scanned QR code (?item=SW-01-0001)
     const params = new URLSearchParams(window.location.search);
@@ -92,7 +116,14 @@ export default function App() {
     if (linkedItem) {
       setDetailItemId(linkedItem);
     }
-  }, [refreshAll]);
+  }, [session, refreshAll]);
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setItems([]);
+    setMovements([]);
+    setStats(null);
+  };
 
   const handleDeleteItem = async (item: InventoryItem) => {
     const confirmed = window.confirm(
@@ -161,6 +192,20 @@ export default function App() {
     }
   };
 
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-400">
+        Verificando sesión...
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <LoginScreen darkMode={darkMode} onToggleTheme={() => setDarkMode((d) => !d)} />
+    );
+  }
+
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Sidebar Desktop */}
@@ -214,9 +259,18 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 space-y-1">
-          <div className="font-medium text-slate-600 dark:text-slate-300">Base local SQLite</div>
-          <div>Datos guardados en tiempo real en tu equipo</div>
+        <div className="p-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" title={session.user.email || ''}>
+            <div className="font-semibold text-slate-700 dark:text-slate-200">Sesión activa</div>
+            <div className="truncate font-mono text-[10px] mt-0.5">{session.user.email}</div>
+          </div>
+          <button
+            onClick={handleSignOut}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 flex items-center justify-center gap-1.5 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Cerrar sesión
+          </button>
         </div>
       </aside>
 

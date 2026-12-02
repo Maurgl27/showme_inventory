@@ -329,7 +329,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                       Fotos del Equipo y Comprobantes / Facturas
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Guardados localmente en <code className="font-mono">data/uploads/</code>
+                      Guardados de forma privada en Supabase Storage
                     </p>
                   </div>
 
@@ -364,7 +364,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {detail.attachments.map((att) => {
                       const isImg = att.mime_type.startsWith('image/');
-                      const url = `/uploads/${att.stored_name}`;
+                      const url = att.signed_url || `/uploads/${att.stored_name}`;
                       return (
                         <div
                           key={att.id}
