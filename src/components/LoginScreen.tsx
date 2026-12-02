@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Leaf, Lock, Mail, LogIn, Sun, Moon, AlertCircle } from 'lucide-react';
+import { Leaf, Lock, Mail, LogIn, Sun, Moon, AlertCircle, CheckCircle2, KeyRound } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 interface LoginScreenProps {
@@ -10,12 +10,15 @@ interface LoginScreenProps {
 export const LoginScreen: React.FC<LoginScreenProps> = ({ darkMode, onToggleTheme }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mode, setMode] = useState<'login' | 'forgot'>('login');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfo('');
 
     if (!isSupabaseConfigured) {
       setError('Faltan las variables de entorno VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY.');
@@ -24,6 +27,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ darkMode, onToggleThem
 
     setLoading(true);
     try {
+      if (mode === 'forgot') {
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: window.location.origin
+        });
+        if (resetErr) {
+          setError(resetErr.message);
+        } else {
+          setInfo(
+            'Te enviamos un enlace a tu correo para crear o restablecer tu contraseña. Revisá tu bandeja de entrada.'
+          );
+        }
+        return;
+      }
+
       const { error: authError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password
@@ -73,6 +90,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ darkMode, onToggleThem
             </div>
           )}
 
+          {info && (
+            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{info}</span>
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
               Correo electrónico
@@ -91,32 +115,59 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ darkMode, onToggleThem
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-              Contraseña
-            </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-                autoComplete="current-password"
-                className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 transition"
-              />
+          {mode === 'login' && (
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                Contraseña
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  autoComplete="current-password"
+                  className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 transition"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <button
             type="submit"
             disabled={loading}
             className="w-full py-2.5 px-4 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 transition"
           >
-            <LogIn className="w-4 h-4" />
-            {loading ? 'Ingresando...' : 'Iniciar Sesión'}
+            {mode === 'login' ? (
+              <>
+                <LogIn className="w-4 h-4" />
+                {loading ? 'Ingresando...' : 'Iniciar Sesión'}
+              </>
+            ) : (
+              <>
+                <KeyRound className="w-4 h-4" />
+                {loading ? 'Enviando...' : 'Enviar enlace para crear contraseña'}
+              </>
+            )}
           </button>
+
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setMode((m) => (m === 'login' ? 'forgot' : 'login'));
+                setError('');
+                setInfo('');
+              }}
+              className="text-xs font-medium text-brand-700 dark:text-brand-400 hover:underline"
+            >
+              {mode === 'login'
+                ? '¿Primera vez o olvidaste tu contraseña?'
+                : 'Volver a Iniciar Sesión'}
+            </button>
+          </div>
         </form>
 
         <p className="text-[11px] text-center text-slate-400 dark:text-slate-500">

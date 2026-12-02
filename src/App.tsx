@@ -17,6 +17,7 @@ import type { Category, InventoryItem, ItemMovement, StatsResponse, TabKey } fro
 import { api } from './api';
 import { supabase } from './lib/supabase';
 import { LoginScreen } from './components/LoginScreen';
+import { SetPasswordScreen } from './components/SetPasswordScreen';
 import { InventoryView } from './components/InventoryView';
 import { MovementsView } from './components/MovementsView';
 import { StatsView } from './components/StatsView';
@@ -28,6 +29,10 @@ import { ItemDetailModal } from './components/ItemDetailModal';
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [needsPasswordSetup, setNeedsPasswordSetup] = useState<boolean>(() => {
+    const hash = window.location.hash;
+    return hash.includes('type=invite') || hash.includes('type=recovery');
+  });
   const [activeTab, setActiveTab] = useState<TabKey>('inventory');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -98,9 +103,12 @@ export default function App() {
 
     const {
       data: { subscription }
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       setAuthLoading(false);
+      if (event === 'PASSWORD_RECOVERY') {
+        setNeedsPasswordSetup(true);
+      }
     });
 
     return () => subscription.unsubscribe();
@@ -203,6 +211,18 @@ export default function App() {
   if (!session) {
     return (
       <LoginScreen darkMode={darkMode} onToggleTheme={() => setDarkMode((d) => !d)} />
+    );
+  }
+
+  if (needsPasswordSetup) {
+    return (
+      <SetPasswordScreen
+        email={session.user.email}
+        onDone={() => {
+          setNeedsPasswordSetup(false);
+          notify('Contraseña guardada correctamente.');
+        }}
+      />
     );
   }
 
