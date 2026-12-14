@@ -124,7 +124,8 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                   )}
                   <span
                     className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getStatusBadgeClass(
-                      m.status_type
+                      m.status_type,
+                      m.status_color
                     )}`}
                   >
                     {m.movement_kind ? `${m.movement_kind} · ` : ''}
@@ -157,9 +158,19 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                       <User className="w-3.5 h-3.5" /> {m.responsible}
                     </span>
                   )}
-                  {m.location && (
+                  {m.origin_location && (
                     <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5" /> {m.location}
+                      Entrega: <strong className="font-medium">{m.origin_location}</strong>
+                    </span>
+                  )}
+                  {m.destination_location && (
+                    <span className="inline-flex items-center gap-1">
+                      Destino: <strong className="font-medium">{m.destination_location}</strong>
+                    </span>
+                  )}
+                  {(m.current_location || m.location) && (
+                    <span className="inline-flex items-center gap-1 text-brand-700 dark:text-brand-400 font-medium">
+                      <MapPin className="w-3.5 h-3.5" /> Actual: {m.current_location || m.location}
                     </span>
                   )}
                   {m.physical_condition && (

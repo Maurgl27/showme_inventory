@@ -5,6 +5,7 @@ export interface Category {
 
 export type DataClassification = 'Público' | 'Interno' | 'Confidencial';
 export type DiskEncryptedOption = 'Sí' | 'No' | 'N/A';
+export type StatusColor = 'auto' | 'emerald' | 'amber' | 'sky' | 'rose' | 'slate';
 
 export interface InventoryItem {
   id: string;
@@ -21,6 +22,7 @@ export interface InventoryItem {
   supplier_invoice: string;
   purchase_date: string;
   location_status: string;
+  status_color?: StatusColor;
   notes: string;
   // ISO Block 1: Identificación
   serial_number?: string;
@@ -74,6 +76,10 @@ export interface ItemMovement {
   quantity: number;
   responsible: string;
   location: string;
+  origin_location?: string;
+  destination_location?: string;
+  current_location?: string;
+  status_color?: StatusColor;
   notes: string;
   movement_date: string;
   is_resolved: boolean | number;

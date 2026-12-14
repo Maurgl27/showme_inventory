@@ -297,7 +297,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     <td className="py-3.5 px-4 whitespace-nowrap align-top">
                       <span
                         className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusBadgeClass(
-                          item.location_status
+                          item.location_status,
+                          item.status_color
                         )}`}
                       >
                         {item.location_status}

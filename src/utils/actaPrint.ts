@@ -56,7 +56,9 @@ export function printMovementActa(movement: ItemMovement) {
           <tr><td class="label">Tipo de Movimiento</td><td><strong>${movement.movement_kind || 'Asignación'}</strong> (${movement.status_type})</td></tr>
           <tr><td class="label">Fecha</td><td>${movement.movement_date}</td></tr>
           <tr><td class="label">Responsable / Custodio</td><td>${movement.responsible || '—'}</td></tr>
-          <tr><td class="label">Ubicación / Proyecto</td><td>${movement.location || '—'}</td></tr>
+          <tr><td class="label">Ubicación de Entrega (Origen)</td><td>${movement.origin_location || '—'}</td></tr>
+          <tr><td class="label">Ubicación de Destino</td><td>${movement.destination_location || '—'}</td></tr>
+          <tr><td class="label">Ubicación Actual</td><td><strong>${movement.current_location || movement.location || '—'}</strong></td></tr>
           <tr><td class="label">Estado del Acta</td><td>${movement.acta_signed ? 'Confirmada / Firmada' : 'Pendiente de firma'}</td></tr>
         </table>
 

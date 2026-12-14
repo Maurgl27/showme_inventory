@@ -1,8 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { X, ArrowLeftRight, Plus } from 'lucide-react';
-import type { AccessoryCheckItem, InventoryItem } from '../types';
+import type { AccessoryCheckItem, InventoryItem, StatusColor } from '../types';
 import { api } from '../api';
-import { MOVEMENT_STATUS_OPTIONS } from '../utils/format';
+import {
+  getStatusBadgeClass,
+  PRESET_LOCATIONS,
+  PRESET_STATUSES,
+  STATUS_COLOR_OPTIONS
+} from '../utils/format';
 
 interface MovementModalProps {
   item: InventoryItem | null;
@@ -14,11 +19,14 @@ const DEFAULT_ACCESSORIES = ['Cargador / Fuente', 'Baterías', 'Estuche / Malet�
 
 export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onSaved }) => {
   const [movementKind, setMovementKind] = useState('Asignación');
-  const [statusType, setStatusType] = useState('En uso / Campo');
+  const [statusType, setStatusType] = useState('En uso');
+  const [statusColor, setStatusColor] = useState<StatusColor>('auto');
   const [physicalCondition, setPhysicalCondition] = useState('Bueno');
   const [quantity, setQuantity] = useState(1);
   const [responsible, setResponsible] = useState('');
-  const [location, setLocation] = useState('');
+  const [originLocation, setOriginLocation] = useState('');
+  const [destinationLocation, setDestinationLocation] = useState('');
+  const [currentLocation, setCurrentLocation] = useState('');
   const [movementDate, setMovementDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [accessories, setAccessories] = useState<AccessoryCheckItem[]>([]);
@@ -31,11 +39,17 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
   useEffect(() => {
     if (!item) return;
     setMovementKind('Asignación');
-    setStatusType('En uso / Campo');
+    setStatusType('En uso');
+    setStatusColor(item.status_color || 'auto');
     setPhysicalCondition('Bueno');
     setQuantity(1);
     setResponsible(item.assigned_to || '');
-    setLocation(item.area_project || '');
+    // Extract existing location part if formatted like "Estado - Ubicación"
+    const parts = (item.location_status || '').split(' - ');
+    const prevLoc = parts.length > 1 ? parts.slice(1).join(' - ') : item.area_project || '';
+    setOriginLocation(prevLoc || 'Depósito');
+    setDestinationLocation('');
+    setCurrentLocation(prevLoc || 'Campo');
     setMovementDate(new Date().toISOString().slice(0, 10));
     setNotes('');
     setAccessories(DEFAULT_ACCESSORIES.map((name) => ({ name, present: false })));
@@ -60,6 +74,10 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
     setCustomAccessory('');
   };
 
+  const previewBadgeText = currentLocation.trim()
+    ? `${statusType.trim() || 'Operativo'} - ${currentLocation.trim()}`
+    : statusType.trim() || 'Operativo';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -67,10 +85,14 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
     try {
       await api.createMovement({
         item_id: item.id,
-        status_type: statusType,
+        status_type: statusType.trim() || 'Operativo',
         quantity,
         responsible,
-        location,
+        location: currentLocation.trim() || destinationLocation.trim() || originLocation.trim(),
+        origin_location: originLocation.trim(),
+        destination_location: destinationLocation.trim(),
+        current_location: currentLocation.trim(),
+        status_color: statusColor,
         notes,
         movement_date: movementDate,
         update_item_status: updateItemStatus,
@@ -90,7 +112,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -136,19 +158,21 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Estado Resultante
+                Estado (elegir o escribir)
               </label>
-              <select
+              <input
+                type="text"
+                list="preset-statuses-list"
                 value={statusType}
                 onChange={(e) => setStatusType(e.target.value)}
+                placeholder="Ej: En uso, Operativo..."
                 className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-              >
-                {MOVEMENT_STATUS_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
+              />
+              <datalist id="preset-statuses-list">
+                {PRESET_STATUSES.map((st) => (
+                  <option key={st} value={st} />
                 ))}
-              </select>
+              </datalist>
             </div>
 
             <div>
@@ -168,8 +192,99 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
             </div>
           </div>
 
+          {/* 3 Locations */}
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Ubicaciones del Movimiento
+              </span>
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${getStatusBadgeClass(
+                  previewBadgeText,
+                  statusColor
+                )}`}
+              >
+                Vista en tabla: {previewBadgeText}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Ubicación de Entrega (Origen)
+                </label>
+                <input
+                  type="text"
+                  list="preset-locations-list"
+                  value={originLocation}
+                  onChange={(e) => setOriginLocation(e.target.value)}
+                  placeholder="Ej: Depósito Sede"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Ubicación de Destino
+                </label>
+                <input
+                  type="text"
+                  list="preset-locations-list"
+                  value={destinationLocation}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDestinationLocation(val);
+                    setCurrentLocation(val);
+                  }}
+                  placeholder="Ej: Chaco - Parcela 4"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-brand-700 dark:text-brand-400 mb-1">
+                  Ubicación Actual (Sincroniza)
+                </label>
+                <input
+                  type="text"
+                  list="preset-locations-list"
+                  value={currentLocation}
+                  onChange={(e) => setCurrentLocation(e.target.value)}
+                  placeholder="Ej: Campo, Depósito..."
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-brand-300 dark:border-brand-700"
+                />
+              </div>
+            </div>
+
+            <datalist id="preset-locations-list">
+              {PRESET_LOCATIONS.map((loc) => (
+                <option key={loc} value={loc} />
+              ))}
+            </datalist>
+
+            {/* Color selector */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-[11px] font-medium text-slate-500">Color de etiqueta:</span>
+              {STATUS_COLOR_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setStatusColor(opt.value)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1.5 transition ${
+                    statusColor === opt.value
+                      ? 'border-brand-600 bg-brand-50 dark:bg-brand-950/60 text-brand-800 dark:text-brand-300'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full ${opt.dotClass}`} />
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2">
+            <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
                 Responsable / Custodio
               </label>
@@ -177,7 +292,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
                 type="text"
                 value={responsible}
                 onChange={(e) => setResponsible(e.target.value)}
-                placeholder="Nombre del técnico / encargado"
+                placeholder="Nombre del encargado"
                 className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
               />
             </div>
@@ -193,21 +308,6 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
                 value={quantity}
                 onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
                 className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Ubicación / Proyecto Destino
-              </label>
-              <input
-                type="text"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="Chaco - Parcela 4, Sede Central..."
-                className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
               />
             </div>
 
@@ -257,7 +357,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
                     addCustomAccessory();
                   }
                 }}
-                placeholder="Agregar otro accesorio (ej: Hélices repuesto)..."
+                placeholder="Agregar otro accesorio..."
                 className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
               />
               <button
@@ -300,7 +400,7 @@ export const MovementModal: React.FC<MovementModalProps> = ({ item, onClose, onS
                 onChange={(e) => setUpdateItemStatus(e.target.checked)}
                 className="rounded border-slate-300 text-brand-700"
               />
-              Actualizar estado y custodio principal del activo en la tabla general
+              Sincronizar automáticamente el Estado, Ubicación Actual y Color en el Inventario Activo
             </label>
           </div>
 

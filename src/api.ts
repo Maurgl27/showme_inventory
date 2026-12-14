@@ -14,7 +14,8 @@ import type {
   ItemMaintenanceLog,
   ItemMovement,
   SoftwareLicense,
-  StatsResponse
+  StatsResponse,
+  StatusColor
 } from './types';
 
 export const CATEGORIES: Category[] = [
@@ -97,6 +98,9 @@ function buildIsoItemFields(payload: Partial<InventoryItem>) {
   }
   if (payload.audit_checklist !== undefined) {
     fields.audit_checklist = payload.audit_checklist.map((s) => s.trim()).filter(Boolean);
+  }
+  if (payload.status_color !== undefined) {
+    fields.status_color = payload.status_color;
   }
   return fields;
 }
@@ -401,6 +405,10 @@ export const api = {
         quantity: m.quantity,
         responsible: m.responsible,
         location: m.location,
+        origin_location: m.origin_location || '',
+        destination_location: m.destination_location || '',
+        current_location: m.current_location || m.location || '',
+        status_color: (m.status_color || 'auto') as StatusColor,
         notes: m.notes,
         movement_date: m.movement_date,
         is_resolved: m.is_resolved,
@@ -426,6 +434,10 @@ export const api = {
     quantity: number;
     responsible: string;
     location: string;
+    origin_location?: string;
+    destination_location?: string;
+    current_location?: string;
+    status_color?: StatusColor;
     notes: string;
     movement_date: string;
     update_item_status?: boolean;
@@ -442,17 +454,26 @@ export const api = {
     const rand = String(Math.floor(1000 + Math.random() * 9000));
     const actaCode = `ACTA-${year}-${rand}`;
 
+    const originLoc = (payload.origin_location || '').trim();
+    const destLoc = (payload.destination_location || '').trim();
+    const currentLoc = (payload.current_location || payload.location || destLoc).trim();
+    const chosenColor: StatusColor = payload.status_color || 'auto';
+
     const { data, error } = await supabase
       .from('item_movements')
       .insert({
         item_id: payload.item_id,
-        status_type: payload.status_type,
+        status_type: payload.status_type.trim(),
         quantity: Math.max(1, Number(payload.quantity || 1)),
         responsible: payload.responsible.trim(),
-        location: payload.location.trim(),
+        location: currentLoc || destLoc || originLoc,
+        origin_location: originLoc,
+        destination_location: destLoc,
+        current_location: currentLoc,
+        status_color: chosenColor,
         notes: payload.notes.trim(),
         movement_date: payload.movement_date,
-        is_resolved: payload.status_type === 'Devuelto',
+        is_resolved: payload.status_type.toLowerCase().includes('devuelto'),
         movement_kind: payload.movement_kind || 'Asignación',
         physical_condition: payload.physical_condition || 'Bueno',
         accessories_checklist: payload.accessories_checklist || [],
@@ -467,35 +488,70 @@ export const api = {
     throwIfError(error);
 
     if (payload.update_item_status !== false) {
-      const nextStatus = payload.location.trim()
-        ? `${payload.status_type} - ${payload.location.trim()}`
-        : payload.status_type;
-      const itemUpdate: Record<string, unknown> = { location_status: nextStatus };
+      const statusText = payload.status_type.trim();
+      const nextStatus = currentLoc ? `${statusText} - ${currentLoc}` : statusText;
+      const itemUpdate: Record<string, unknown> = {
+        location_status: nextStatus,
+        status_color: chosenColor
+      };
       if (payload.responsible.trim()) {
-        itemUpdate.assigned_to = payload.status_type === 'Devuelto' ? '' : payload.responsible.trim();
+        itemUpdate.assigned_to = statusText.toLowerCase().includes('devuelto')
+          ? ''
+          : payload.responsible.trim();
       }
-      if (payload.location.trim()) {
-        itemUpdate.area_project = payload.location.trim();
+      if (currentLoc || destLoc) {
+        itemUpdate.area_project = destLoc || currentLoc;
       }
-      await supabase.from('items').update(itemUpdate).eq('id', payload.item_id);
+      const { error: syncErr } = await supabase
+        .from('items')
+        .update(itemUpdate)
+        .eq('id', payload.item_id);
+      throwIfError(syncErr);
     }
 
     return data as ItemMovement;
   },
 
   signMovementActa: async (id: number) => {
+    const { data: mov, error: getErr } = await supabase
+      .from('item_movements')
+      .select('*')
+      .eq('id', id)
+      .single();
+    throwIfError(getErr);
+
     const { error } = await supabase
       .from('item_movements')
       .update({ acta_signed: true, acta_signed_at: new Date().toISOString() })
       .eq('id', id);
     throwIfError(error);
+
+    // Sync item with the signed acta's status, current location & color
+    if (mov?.item_id) {
+      const currentLoc = (mov.current_location || mov.location || '').trim();
+      const statusText = String(mov.status_type || '').trim();
+      const nextStatus = currentLoc ? `${statusText} - ${currentLoc}` : statusText;
+      const patch: Record<string, unknown> = {
+        location_status: nextStatus,
+        status_color: mov.status_color || 'auto'
+      };
+      if (mov.responsible) {
+        patch.assigned_to = statusText.toLowerCase().includes('devuelto') ? '' : mov.responsible;
+      }
+      const { error: syncErr } = await supabase
+        .from('items')
+        .update(patch)
+        .eq('id', mov.item_id);
+      throwIfError(syncErr);
+    }
+
     return { ok: true };
   },
 
   resolveMovement: async (id: number, restoreStatus?: string) => {
     const { data: mov, error: getErr } = await supabase
       .from('item_movements')
-      .select('item_id')
+      .select('item_id, origin_location')
       .eq('id', id)
       .single();
     throwIfError(getErr);
@@ -506,11 +562,16 @@ export const api = {
       .eq('id', id);
     throwIfError(error);
 
-    if (restoreStatus && mov?.item_id) {
-      await supabase
+    if (mov?.item_id) {
+      const returnLoc = (mov.origin_location || '').trim();
+      const finalStatus = returnLoc
+        ? `Operativo - ${returnLoc}`
+        : restoreStatus || 'Operativo - Depósito';
+      const { error: syncErr } = await supabase
         .from('items')
-        .update({ location_status: restoreStatus, assigned_to: '' })
+        .update({ location_status: finalStatus, status_color: 'emerald', assigned_to: '' })
         .eq('id', mov.item_id);
+      throwIfError(syncErr);
     }
     return { ok: true };
   },
