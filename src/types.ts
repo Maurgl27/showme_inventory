@@ -3,6 +3,9 @@ export interface Category {
   name: string;
 }
 
+export type DataClassification = 'Público' | 'Interno' | 'Confidencial';
+export type DiskEncryptedOption = 'Sí' | 'No' | 'N/A';
+
 export interface InventoryItem {
   id: string;
   category_id: string;
@@ -19,6 +22,26 @@ export interface InventoryItem {
   purchase_date: string;
   location_status: string;
   notes: string;
+  // ISO Block 1: Identificación
+  serial_number?: string;
+  // ISO Block 2: Custodia
+  assigned_to?: string;
+  area_project?: string;
+  last_verified_at?: string | null;
+  // ISO Block 3: Mantenimiento y Salud
+  warranty_expires_at?: string | null;
+  inspection_interval_days?: number | null;
+  last_maintenance_at?: string | null;
+  next_maintenance_at?: string | null;
+  requires_calibration?: boolean;
+  calibration_interval_days?: number | null;
+  next_calibration_at?: string | null;
+  // ISO Block 4: Seguridad y Baja (ISO 27001)
+  data_classification?: DataClassification;
+  disk_encrypted?: DiskEncryptedOption;
+  disposal_date?: string | null;
+  disposal_reason?: string;
+  secure_wipe_verified?: boolean;
   created_at?: string;
   updated_at?: string;
   attachment_count?: number;
@@ -37,6 +60,11 @@ export interface ItemAttachment {
   signed_url?: string;
 }
 
+export interface AccessoryCheckItem {
+  name: string;
+  present: boolean;
+}
+
 export interface ItemMovement {
   id: number;
   item_id: string;
@@ -48,15 +76,73 @@ export interface ItemMovement {
   movement_date: string;
   is_resolved: boolean | number;
   created_at: string;
+  movement_kind?: string;
+  physical_condition?: string;
+  accessories_checklist?: AccessoryCheckItem[];
+  acta_signed?: boolean;
+  acta_signed_at?: string | null;
+  acta_code?: string;
   item_description?: string;
   item_category?: string;
   item_unit?: string;
   item_brand_model?: string;
+  item_serial_number?: string;
+}
+
+export interface ItemMaintenanceLog {
+  id: number;
+  item_id: string;
+  log_type: 'Preventivo' | 'Correctivo' | 'Calibración' | 'Inspección' | 'Firmware/Software' | 'Limpieza';
+  performed_at: string;
+  next_due_at?: string | null;
+  technician_provider: string;
+  cost_pyg: number;
+  summary: string;
+  battery_cycles?: number | null;
+  firmware_version: string;
+  created_at: string;
+}
+
+export interface AuditSchedule {
+  id: number;
+  name: string;
+  scope_category_id: string | null;
+  interval_days: number;
+  lead_days_warning: number;
+  last_completed_at: string | null;
+  next_due_at: string;
+  active: boolean;
+  created_at?: string;
+}
+
+export interface AuditCheck {
+  id: number;
+  item_id: string;
+  schedule_id: number | null;
+  verified_at: string;
+  verified_by?: string | null;
+  status_found: 'Conforme' | 'Con observaciones' | 'No encontrado';
+  notes: string;
+}
+
+export interface SoftwareLicense {
+  id: number;
+  software_name: string;
+  vendor: string;
+  license_type: string;
+  assigned_to: string;
+  linked_item_id: string | null;
+  renewal_date: string | null;
+  cost_pyg: number;
+  status: 'Activa' | 'Por vencer' | 'Revocada';
+  notes: string;
+  created_at?: string;
 }
 
 export interface ItemDetail extends InventoryItem {
   attachments: ItemAttachment[];
   movements: ItemMovement[];
+  maintenanceLogs: ItemMaintenanceLog[];
 }
 
 export interface CategoryStat {
@@ -66,6 +152,17 @@ export interface CategoryStat {
   total_units: number;
   total_value_pyg: number;
   percentage: number;
+}
+
+export interface IsoKpis {
+  verifiedPercent: number;
+  verifiedCount: number;
+  maintenanceCompliancePercent: number;
+  maintenanceScheduledCount: number;
+  maintenanceOverdueCount: number;
+  signedActasPercent: number;
+  signedActasCount: number;
+  totalActasCount: number;
 }
 
 export interface StatsResponse {
@@ -78,6 +175,7 @@ export interface StatsResponse {
   byCategory: CategoryStat[];
   statusBreakdown: { status: string; count: number }[];
   topAssets: InventoryItem[];
+  isoKpis?: IsoKpis;
 }
 
-export type TabKey = 'inventory' | 'movements' | 'stats' | 'tools';
+export type TabKey = 'inventory' | 'movements' | 'alerts' | 'licenses' | 'stats' | 'tools';

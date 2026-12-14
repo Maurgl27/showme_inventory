@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Boxes,
   ArrowLeftRight,
@@ -10,16 +10,30 @@ import {
   Leaf,
   Menu,
   X,
-  LogOut
+  LogOut,
+  Bell,
+  KeyRound
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
-import type { Category, InventoryItem, ItemMovement, StatsResponse, TabKey } from './types';
+import type {
+  AuditCheck,
+  AuditSchedule,
+  Category,
+  InventoryItem,
+  ItemMovement,
+  SoftwareLicense,
+  StatsResponse,
+  TabKey
+} from './types';
 import { api } from './api';
 import { supabase } from './lib/supabase';
+import { computeSystemAlerts } from './utils/alerts';
 import { LoginScreen } from './components/LoginScreen';
 import { SetPasswordScreen } from './components/SetPasswordScreen';
 import { InventoryView } from './components/InventoryView';
 import { MovementsView } from './components/MovementsView';
+import { AlertsAuditView } from './components/AlertsAuditView';
+import { LicensesOffboardingView } from './components/LicensesOffboardingView';
 import { StatsView } from './components/StatsView';
 import { QrExcelView } from './components/QrExcelView';
 import { ItemFormModal } from './components/ItemFormModal';
@@ -46,6 +60,9 @@ export default function App() {
   const [lanUrl, setLanUrl] = useState<string>('');
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [movements, setMovements] = useState<ItemMovement[]>([]);
+  const [schedules, setSchedules] = useState<AuditSchedule[]>([]);
+  const [auditChecks, setAuditChecks] = useState<AuditCheck[]>([]);
+  const [licenses, setLicenses] = useState<SoftwareLicense[]>([]);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -77,23 +94,46 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [metaRes, itemsRes, movementsRes, statsRes] = await Promise.all([
-        api.getMeta(),
-        api.getItems(),
-        api.getMovements(),
-        api.getStats()
-      ]);
+      const [metaRes, itemsRes, movementsRes, statsRes, schedulesRes, checksRes, licensesRes] =
+        await Promise.all([
+          api.getMeta(),
+          api.getItems(),
+          api.getMovements(),
+          api.getStats(),
+          api.getAuditSchedules(),
+          api.getAuditChecks(),
+          api.getSoftwareLicenses()
+        ]);
       setCategories(metaRes.categories);
       setLanUrl(metaRes.lanUrl || window.location.origin);
       setItems(itemsRes);
       setMovements(movementsRes);
       setStats(statsRes);
+      setSchedules(schedulesRes);
+      setAuditChecks(checksRes);
+      setLicenses(licensesRes);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Error conectando con el servidor local');
+      notify(err instanceof Error ? err.message : 'Error conectando con Supabase');
     } finally {
       setLoading(false);
     }
   }, [notify]);
+
+  const systemAlerts = useMemo(
+    () =>
+      computeSystemAlerts({
+        items,
+        movements,
+        schedules,
+        licenses
+      }),
+    [items, movements, schedules, licenses]
+  );
+
+  const urgentAlertCount = useMemo(
+    () => systemAlerts.filter((a) => a.severity === 'overdue' || a.severity === 'upcoming').length,
+    [systemAlerts]
+  );
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -149,6 +189,12 @@ export default function App() {
     notify(`Movimiento de ${movement.item_id} marcado como devuelto/resuelto.`);
   };
 
+  const handleSignActa = async (movement: ItemMovement) => {
+    await api.signMovementActa(movement.id);
+    await refreshAll();
+    notify(`Acta de ${movement.item_id} marcada como firmada.`);
+  };
+
   const handleDeleteMovement = async (movement: ItemMovement) => {
     if (!window.confirm('¿Eliminar este registro del historial de movimientos?')) return;
     await api.deleteMovement(movement.id);
@@ -165,9 +211,21 @@ export default function App() {
     },
     {
       key: 'movements',
-      label: 'Movimientos y Estados',
+      label: 'Movimientos y Actas',
       icon: <ArrowLeftRight className="w-4 h-4" />,
       badge: stats?.openMovementsCount || undefined
+    },
+    {
+      key: 'alerts',
+      label: 'Alertas y Controles ISO',
+      icon: <Bell className="w-4 h-4" />,
+      badge: systemAlerts.length || undefined
+    },
+    {
+      key: 'licenses',
+      label: 'Licencias y Offboarding',
+      icon: <KeyRound className="w-4 h-4" />,
+      badge: licenses.length || undefined
     },
     {
       key: 'stats',
@@ -184,15 +242,23 @@ export default function App() {
   const pageTitles: Record<TabKey, { title: string; subtitle: string }> = {
     inventory: {
       title: 'Inventario General de Activos',
-      subtitle: 'Control patrimonial de equipos de monitoreo, herramientas de campo e infraestructura'
+      subtitle: 'Control patrimonial bajo estándares ISO 9001 e ISO/IEC 27001'
     },
     movements: {
-      title: 'Movimientos y Trazabilidad',
-      subtitle: 'Registro de salidas a campo, mantenimientos, devoluciones e incidencias'
+      title: 'Movimientos, Custodia y Actas Digitales',
+      subtitle: 'Registro de entregas, devoluciones, checklist de accesorios y actas imprimibles'
+    },
+    alerts: {
+      title: 'Alertas ISO y Controles Periódicos',
+      subtitle: 'Vencimientos de mantenimiento, calibraciones, controles cada X semanas y mini-auditorías'
+    },
+    licenses: {
+      title: 'Licencias, Software y Offboarding',
+      subtitle: 'Control de suscripciones corporativas y checklist de desvinculación (ISO 27001)'
     },
     stats: {
-      title: 'Resumen Ejecutivo y Valorización',
-      subtitle: 'Distribución patrimonial en Guaraníes (PYG) y unidades por categoría'
+      title: 'Resumen Ejecutivo e Indicadores ISO',
+      subtitle: 'Valorización patrimonial en PYG y metas de mejora continua (ISO 9001 / 27001)'
     },
     tools: {
       title: 'Etiquetas QR e Importación / Exportación Excel',
@@ -360,6 +426,23 @@ export default function App() {
 
             <div className="flex items-center gap-2.5 shrink-0">
               <button
+                onClick={() => setActiveTab('alerts')}
+                title="Ver alertas y controles ISO"
+                className="relative p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+              >
+                <Bell className="w-4 h-4" />
+                {systemAlerts.length > 0 && (
+                  <span
+                    className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${
+                      urgentAlertCount > 0 ? 'bg-rose-600' : 'bg-sky-600'
+                    }`}
+                  >
+                    {systemAlerts.length}
+                  </span>
+                )}
+              </button>
+
+              <button
                 onClick={() => setDarkMode((d) => !d)}
                 title={darkMode ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
                 className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
@@ -413,7 +496,31 @@ export default function App() {
                   <MovementsView
                     movements={movements}
                     onResolve={handleResolveMovement}
+                    onSignActa={handleSignActa}
                     onDelete={handleDeleteMovement}
+                  />
+                )}
+
+                {activeTab === 'alerts' && (
+                  <AlertsAuditView
+                    alerts={systemAlerts}
+                    schedules={schedules}
+                    auditChecks={auditChecks}
+                    items={items}
+                    categories={categories}
+                    onOpenItem={(id) => setDetailItemId(id)}
+                    onRefresh={refreshAll}
+                    onNotify={notify}
+                  />
+                )}
+
+                {activeTab === 'licenses' && (
+                  <LicensesOffboardingView
+                    licenses={licenses}
+                    items={items}
+                    onRefresh={refreshAll}
+                    onMoveItem={(item) => setMovingItem(item)}
+                    onNotify={notify}
                   />
                 )}
 

@@ -1,11 +1,17 @@
 import { supabase } from './lib/supabase';
 import type {
+  AccessoryCheckItem,
+  AuditCheck,
+  AuditSchedule,
   Category,
   CategoryStat,
   InventoryItem,
+  IsoKpis,
   ItemAttachment,
   ItemDetail,
+  ItemMaintenanceLog,
   ItemMovement,
+  SoftwareLicense,
   StatsResponse
 } from './types';
 
@@ -24,6 +30,12 @@ function throwIfError(error: { message: string } | null) {
   if (error) throw new Error(error.message);
 }
 
+function addDaysIso(baseDate: string, days: number): string {
+  const d = new Date(`${baseDate.slice(0, 10)}T12:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 async function computeNextId(categoryId = '01'): Promise<string> {
   const cat = String(categoryId).padStart(2, '0');
   const { data, error } = await supabase.from('items').select('id');
@@ -38,6 +50,50 @@ async function computeNextId(categoryId = '01'): Promise<string> {
     }
   }
   return `SW-${cat}-${String(maxSeq + 1).padStart(4, '0')}`;
+}
+
+function buildIsoItemFields(payload: Partial<InventoryItem>) {
+  const fields: Record<string, unknown> = {};
+  if (payload.serial_number !== undefined) fields.serial_number = payload.serial_number.trim();
+  if (payload.assigned_to !== undefined) fields.assigned_to = payload.assigned_to.trim();
+  if (payload.area_project !== undefined) fields.area_project = payload.area_project.trim();
+  if (payload.warranty_expires_at !== undefined) {
+    fields.warranty_expires_at = payload.warranty_expires_at || null;
+  }
+  if (payload.inspection_interval_days !== undefined) {
+    fields.inspection_interval_days = payload.inspection_interval_days || null;
+  }
+  if (payload.last_maintenance_at !== undefined) {
+    fields.last_maintenance_at = payload.last_maintenance_at || null;
+  }
+  if (payload.next_maintenance_at !== undefined) {
+    fields.next_maintenance_at = payload.next_maintenance_at || null;
+  }
+  if (payload.requires_calibration !== undefined) {
+    fields.requires_calibration = Boolean(payload.requires_calibration);
+  }
+  if (payload.calibration_interval_days !== undefined) {
+    fields.calibration_interval_days = payload.calibration_interval_days || null;
+  }
+  if (payload.next_calibration_at !== undefined) {
+    fields.next_calibration_at = payload.next_calibration_at || null;
+  }
+  if (payload.data_classification !== undefined) {
+    fields.data_classification = payload.data_classification;
+  }
+  if (payload.disk_encrypted !== undefined) {
+    fields.disk_encrypted = payload.disk_encrypted;
+  }
+  if (payload.disposal_date !== undefined) {
+    fields.disposal_date = payload.disposal_date || null;
+  }
+  if (payload.disposal_reason !== undefined) {
+    fields.disposal_reason = payload.disposal_reason.trim();
+  }
+  if (payload.secure_wipe_verified !== undefined) {
+    fields.secure_wipe_verified = Boolean(payload.secure_wipe_verified);
+  }
+  return fields;
 }
 
 export const api = {
@@ -87,7 +143,7 @@ export const api = {
   },
 
   getItemDetail: async (id: string): Promise<ItemDetail> => {
-    const [itemRes, attRes, movRes] = await Promise.all([
+    const [itemRes, attRes, movRes, maintRes] = await Promise.all([
       supabase.from('items').select('*').eq('id', id).single(),
       supabase
         .from('item_attachments')
@@ -99,12 +155,19 @@ export const api = {
         .select('*')
         .eq('item_id', id)
         .order('movement_date', { ascending: false })
+        .order('id', { ascending: false }),
+      supabase
+        .from('item_maintenance_logs')
+        .select('*')
+        .eq('item_id', id)
+        .order('performed_at', { ascending: false })
         .order('id', { ascending: false })
     ]);
 
     throwIfError(itemRes.error);
     throwIfError(attRes.error);
     throwIfError(movRes.error);
+    throwIfError(maintRes.error);
 
     const rawAttachments = (attRes.data || []) as ItemAttachment[];
     const attachmentsWithUrls = await Promise.all(
@@ -126,7 +189,11 @@ export const api = {
       unit_cost_pyg: Number(itemRes.data.unit_cost_pyg || 0),
       total_cost_pyg: Number(itemRes.data.total_cost_pyg || 0),
       attachments: attachmentsWithUrls,
-      movements: (movRes.data || []) as ItemMovement[]
+      movements: (movRes.data || []) as ItemMovement[],
+      maintenanceLogs: (maintRes.data || []).map((l) => ({
+        ...l,
+        cost_pyg: Number(l.cost_pyg || 0)
+      })) as ItemMaintenanceLog[]
     };
   },
 
@@ -158,7 +225,8 @@ export const api = {
         supplier_invoice: String(payload.supplier_invoice || '').trim(),
         purchase_date: String(payload.purchase_date || '').trim(),
         location_status: String(payload.location_status || 'Operativo - Campo').trim(),
-        notes: String(payload.notes || '').trim()
+        notes: String(payload.notes || '').trim(),
+        ...buildIsoItemFields(payload)
       })
       .select('*')
       .single();
@@ -182,7 +250,9 @@ export const api = {
           ? quantity * unitCost
           : undefined;
 
-    const updateObj: Record<string, unknown> = {};
+    const updateObj: Record<string, unknown> = {
+      ...buildIsoItemFields(payload)
+    };
     if (categoryId !== undefined) updateObj.category_id = categoryId;
     if (payload.category_name !== undefined || catObj) {
       updateObj.category_name = payload.category_name ?? catObj?.name;
@@ -302,7 +372,7 @@ export const api = {
   getMovements: async (): Promise<ItemMovement[]> => {
     const { data, error } = await supabase
       .from('item_movements')
-      .select('*, items(description, category_name, unit, brand_model)')
+      .select('*, items(description, category_name, unit, brand_model, serial_number)')
       .order('is_resolved', { ascending: true })
       .order('movement_date', { ascending: false })
       .order('id', { ascending: false });
@@ -311,7 +381,13 @@ export const api = {
 
     return (data || []).map((m) => {
       const joined = m.items as
-        | { description?: string; category_name?: string; unit?: string; brand_model?: string }
+        | {
+            description?: string;
+            category_name?: string;
+            unit?: string;
+            brand_model?: string;
+            serial_number?: string;
+          }
         | null;
       return {
         id: m.id,
@@ -324,10 +400,17 @@ export const api = {
         movement_date: m.movement_date,
         is_resolved: m.is_resolved,
         created_at: m.created_at,
+        movement_kind: m.movement_kind || 'Asignación',
+        physical_condition: m.physical_condition || 'Bueno',
+        accessories_checklist: Array.isArray(m.accessories_checklist) ? m.accessories_checklist : [],
+        acta_signed: Boolean(m.acta_signed),
+        acta_signed_at: m.acta_signed_at,
+        acta_code: m.acta_code || '',
         item_description: joined?.description || '',
         item_category: joined?.category_name || '',
         item_unit: joined?.unit || 'Unid.',
-        item_brand_model: joined?.brand_model || ''
+        item_brand_model: joined?.brand_model || '',
+        item_serial_number: joined?.serial_number || ''
       };
     });
   },
@@ -341,10 +424,18 @@ export const api = {
     notes: string;
     movement_date: string;
     update_item_status?: boolean;
+    movement_kind?: string;
+    physical_condition?: string;
+    accessories_checklist?: AccessoryCheckItem[];
+    acta_signed?: boolean;
   }): Promise<ItemMovement> => {
     const {
       data: { user }
     } = await supabase.auth.getUser();
+
+    const year = new Date().getFullYear();
+    const rand = String(Math.floor(1000 + Math.random() * 9000));
+    const actaCode = `ACTA-${year}-${rand}`;
 
     const { data, error } = await supabase
       .from('item_movements')
@@ -357,6 +448,12 @@ export const api = {
         notes: payload.notes.trim(),
         movement_date: payload.movement_date,
         is_resolved: payload.status_type === 'Devuelto',
+        movement_kind: payload.movement_kind || 'Asignación',
+        physical_condition: payload.physical_condition || 'Bueno',
+        accessories_checklist: payload.accessories_checklist || [],
+        acta_signed: Boolean(payload.acta_signed),
+        acta_signed_at: payload.acta_signed ? new Date().toISOString() : null,
+        acta_code: actaCode,
         created_by: user?.id ?? null
       })
       .select('*')
@@ -368,13 +465,26 @@ export const api = {
       const nextStatus = payload.location.trim()
         ? `${payload.status_type} - ${payload.location.trim()}`
         : payload.status_type;
-      await supabase
-        .from('items')
-        .update({ location_status: nextStatus })
-        .eq('id', payload.item_id);
+      const itemUpdate: Record<string, unknown> = { location_status: nextStatus };
+      if (payload.responsible.trim()) {
+        itemUpdate.assigned_to = payload.status_type === 'Devuelto' ? '' : payload.responsible.trim();
+      }
+      if (payload.location.trim()) {
+        itemUpdate.area_project = payload.location.trim();
+      }
+      await supabase.from('items').update(itemUpdate).eq('id', payload.item_id);
     }
 
     return data as ItemMovement;
+  },
+
+  signMovementActa: async (id: number) => {
+    const { error } = await supabase
+      .from('item_movements')
+      .update({ acta_signed: true, acta_signed_at: new Date().toISOString() })
+      .eq('id', id);
+    throwIfError(error);
+    return { ok: true };
   },
 
   resolveMovement: async (id: number, restoreStatus?: string) => {
@@ -394,7 +504,7 @@ export const api = {
     if (restoreStatus && mov?.item_id) {
       await supabase
         .from('items')
-        .update({ location_status: restoreStatus })
+        .update({ location_status: restoreStatus, assigned_to: '' })
         .eq('id', mov.item_id);
     }
     return { ok: true };
@@ -402,6 +512,225 @@ export const api = {
 
   deleteMovement: async (id: number) => {
     const { error } = await supabase.from('item_movements').delete().eq('id', id);
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  // Maintenance Logs (Hoja de Vida Técnica)
+  createMaintenanceLog: async (payload: {
+    item_id: string;
+    log_type: ItemMaintenanceLog['log_type'];
+    performed_at: string;
+    next_due_at?: string | null;
+    technician_provider: string;
+    cost_pyg: number;
+    summary: string;
+    battery_cycles?: number | null;
+    firmware_version?: string;
+  }): Promise<ItemMaintenanceLog> => {
+    const {
+      data: { user }
+    } = await supabase.auth.getUser();
+
+    const { data, error } = await supabase
+      .from('item_maintenance_logs')
+      .insert({
+        item_id: payload.item_id,
+        log_type: payload.log_type,
+        performed_at: payload.performed_at,
+        next_due_at: payload.next_due_at || null,
+        technician_provider: payload.technician_provider.trim(),
+        cost_pyg: Math.max(0, Math.round(Number(payload.cost_pyg || 0))),
+        summary: payload.summary.trim(),
+        battery_cycles:
+          payload.battery_cycles !== undefined && payload.battery_cycles !== null
+            ? Number(payload.battery_cycles)
+            : null,
+        firmware_version: (payload.firmware_version || '').trim(),
+        created_by: user?.id ?? null
+      })
+      .select('*')
+      .single();
+
+    throwIfError(error);
+
+    // Sync item's maintenance/calibration dates automatically
+    const { data: itemRow } = await supabase
+      .from('items')
+      .select('inspection_interval_days, calibration_interval_days')
+      .eq('id', payload.item_id)
+      .single();
+
+    const itemPatch: Record<string, unknown> = {
+      last_maintenance_at: payload.performed_at
+    };
+
+    if (payload.log_type === 'Calibración') {
+      if (payload.next_due_at) {
+        itemPatch.next_calibration_at = payload.next_due_at;
+      } else if (itemRow?.calibration_interval_days) {
+        itemPatch.next_calibration_at = addDaysIso(
+          payload.performed_at,
+          Number(itemRow.calibration_interval_days)
+        );
+      }
+    } else {
+      if (payload.next_due_at) {
+        itemPatch.next_maintenance_at = payload.next_due_at;
+      } else if (itemRow?.inspection_interval_days) {
+        itemPatch.next_maintenance_at = addDaysIso(
+          payload.performed_at,
+          Number(itemRow.inspection_interval_days)
+        );
+      }
+    }
+
+    await supabase.from('items').update(itemPatch).eq('id', payload.item_id);
+
+    return data as ItemMaintenanceLog;
+  },
+
+  deleteMaintenanceLog: async (id: number) => {
+    const { error } = await supabase.from('item_maintenance_logs').delete().eq('id', id);
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  // Audit Schedules & Mini-Audits
+  getAuditSchedules: async (): Promise<AuditSchedule[]> => {
+    const { data, error } = await supabase
+      .from('audit_schedules')
+      .select('*')
+      .order('next_due_at', { ascending: true });
+    throwIfError(error);
+    return (data || []) as AuditSchedule[];
+  },
+
+  createAuditSchedule: async (payload: {
+    name: string;
+    scope_category_id: string | null;
+    interval_days: number;
+    lead_days_warning: number;
+    next_due_at: string;
+  }): Promise<AuditSchedule> => {
+    const { data, error } = await supabase
+      .from('audit_schedules')
+      .insert({
+        name: payload.name.trim(),
+        scope_category_id: payload.scope_category_id || null,
+        interval_days: Math.max(1, Number(payload.interval_days || 30)),
+        lead_days_warning: Math.max(0, Number(payload.lead_days_warning ?? 5)),
+        next_due_at: payload.next_due_at,
+        active: true
+      })
+      .select('*')
+      .single();
+    throwIfError(error);
+    return data as AuditSchedule;
+  },
+
+  updateAuditSchedule: async (id: number, patch: Partial<AuditSchedule>) => {
+    const { error } = await supabase.from('audit_schedules').update(patch).eq('id', id);
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  completeAuditSchedule: async (id: number, intervalDays: number) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const nextDue = addDaysIso(today, Math.max(1, intervalDays));
+    const { error } = await supabase
+      .from('audit_schedules')
+      .update({ last_completed_at: today, next_due_at: nextDue })
+      .eq('id', id);
+    throwIfError(error);
+    return { ok: true, next_due_at: nextDue };
+  },
+
+  deleteAuditSchedule: async (id: number) => {
+    const { error } = await supabase.from('audit_schedules').delete().eq('id', id);
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  getAuditChecks: async (): Promise<AuditCheck[]> => {
+    const { data, error } = await supabase
+      .from('audit_checks')
+      .select('*')
+      .order('verified_at', { ascending: false })
+      .limit(200);
+    throwIfError(error);
+    return (data || []) as AuditCheck[];
+  },
+
+  recordAuditCheck: async (payload: {
+    item_id: string;
+    schedule_id?: number | null;
+    status_found: AuditCheck['status_found'];
+    notes?: string;
+  }): Promise<AuditCheck> => {
+    const {
+      data: { user }
+    } = await supabase.auth.getUser();
+
+    const nowIso = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('audit_checks')
+      .insert({
+        item_id: payload.item_id,
+        schedule_id: payload.schedule_id ?? null,
+        verified_at: nowIso,
+        verified_by: user?.id ?? null,
+        status_found: payload.status_found,
+        notes: (payload.notes || '').trim()
+      })
+      .select('*')
+      .single();
+    throwIfError(error);
+
+    await supabase.from('items').update({ last_verified_at: nowIso }).eq('id', payload.item_id);
+    return data as AuditCheck;
+  },
+
+  // Software Licenses & Offboarding
+  getSoftwareLicenses: async (): Promise<SoftwareLicense[]> => {
+    const { data, error } = await supabase
+      .from('software_licenses')
+      .select('*')
+      .order('software_name', { ascending: true });
+    throwIfError(error);
+    return (data || []).map((l) => ({ ...l, cost_pyg: Number(l.cost_pyg || 0) })) as SoftwareLicense[];
+  },
+
+  createSoftwareLicense: async (
+    payload: Omit<SoftwareLicense, 'id' | 'created_at'>
+  ): Promise<SoftwareLicense> => {
+    const { data, error } = await supabase
+      .from('software_licenses')
+      .insert({
+        software_name: payload.software_name.trim(),
+        vendor: payload.vendor.trim(),
+        license_type: payload.license_type,
+        assigned_to: payload.assigned_to.trim(),
+        linked_item_id: payload.linked_item_id || null,
+        renewal_date: payload.renewal_date || null,
+        cost_pyg: Math.max(0, Math.round(Number(payload.cost_pyg || 0))),
+        status: payload.status,
+        notes: payload.notes.trim()
+      })
+      .select('*')
+      .single();
+    throwIfError(error);
+    return data as SoftwareLicense;
+  },
+
+  updateSoftwareLicense: async (id: number, patch: Partial<SoftwareLicense>) => {
+    const { error } = await supabase.from('software_licenses').update(patch).eq('id', id);
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  deleteSoftwareLicense: async (id: number) => {
+    const { error } = await supabase.from('software_licenses').delete().eq('id', id);
     throwIfError(error);
     return { ok: true };
   },
@@ -461,7 +790,7 @@ export const api = {
   getStats: async (): Promise<StatsResponse> => {
     const [itemsRes, movRes] = await Promise.all([
       supabase.from('items').select('*'),
-      supabase.from('item_movements').select('status_type').eq('is_resolved', false)
+      supabase.from('item_movements').select('status_type, is_resolved, acta_signed')
     ]);
 
     throwIfError(itemsRes.error);
@@ -474,7 +803,8 @@ export const api = {
       total_cost_pyg: Number(i.total_cost_pyg || 0)
     })) as InventoryItem[];
 
-    const openMovements = movRes.data || [];
+    const allMovements = movRes.data || [];
+    const openMovements = allMovements.filter((m) => !m.is_resolved);
 
     const totalItems = items.length;
     const totalUnits = items.reduce((acc, i) => acc + i.quantity, 0);
@@ -532,6 +862,43 @@ export const api = {
       ['Dañado / Roto', 'Perdido', 'Dado de baja'].includes(m.status_type)
     ).length;
 
+    // ISO KPIs calculation
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const ninetyDaysAgo = new Date();
+    ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+
+    const verifiedCount = items.filter(
+      (i) => i.last_verified_at && new Date(i.last_verified_at) >= ninetyDaysAgo
+    ).length;
+    const verifiedPercent = totalItems > 0 ? (verifiedCount / totalItems) * 100 : 0;
+
+    const scheduledItems = items.filter((i) => i.next_maintenance_at || i.next_calibration_at);
+    const overdueMaint = scheduledItems.filter(
+      (i) =>
+        (i.next_maintenance_at && i.next_maintenance_at < todayStr) ||
+        (i.next_calibration_at && i.next_calibration_at < todayStr)
+    ).length;
+    const maintenanceCompliancePercent =
+      scheduledItems.length > 0
+        ? ((scheduledItems.length - overdueMaint) / scheduledItems.length) * 100
+        : 100;
+
+    const totalActasCount = allMovements.length;
+    const signedActasCount = allMovements.filter((m) => Boolean(m.acta_signed)).length;
+    const signedActasPercent =
+      totalActasCount > 0 ? (signedActasCount / totalActasCount) * 100 : 100;
+
+    const isoKpis: IsoKpis = {
+      verifiedPercent,
+      verifiedCount,
+      maintenanceCompliancePercent,
+      maintenanceScheduledCount: scheduledItems.length,
+      maintenanceOverdueCount: overdueMaint,
+      signedActasPercent,
+      signedActasCount,
+      totalActasCount
+    };
+
     return {
       totalItems,
       totalUnits,
@@ -544,7 +911,8 @@ export const api = {
         status,
         count
       })),
-      topAssets
+      topAssets,
+      isoKpis
     };
   }
 };

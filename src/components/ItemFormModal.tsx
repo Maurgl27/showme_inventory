@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { X, Save, Sparkles } from 'lucide-react';
-import type { Category, InventoryItem } from '../types';
+import { X, Save, Sparkles, Package, UserCheck, Wrench, ShieldAlert } from 'lucide-react';
+import type {
+  Category,
+  DataClassification,
+  DiskEncryptedOption,
+  InventoryItem
+} from '../types';
 import { api } from '../api';
 import { formatPYG } from '../utils/format';
 
@@ -12,6 +17,14 @@ interface ItemFormModalProps {
   onSaved: () => void;
 }
 
+type FormSection = 'general' | 'custody' | 'maintenance' | 'security';
+
+function addDaysIso(baseDate: string, days: number): string {
+  const d = new Date(`${baseDate.slice(0, 10)}T12:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   isOpen,
   categories,
@@ -19,24 +32,50 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   onClose,
   onSaved
 }) => {
+  const [section, setSection] = useState<FormSection>('general');
+
+  // Block 1: Identification & Value
   const [id, setId] = useState('');
   const [categoryId, setCategoryId] = useState('01');
   const [subcategory, setSubcategory] = useState('');
   const [description, setDescription] = useState('');
   const [brandModel, setBrandModel] = useState('');
+  const [serialNumber, setSerialNumber] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [unit, setUnit] = useState('Unid.');
   const [originalCurrency, setOriginalCurrency] = useState('PYG');
   const [unitCostPyg, setUnitCostPyg] = useState(0);
   const [supplierInvoice, setSupplierInvoice] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
+
+  // Block 2: Custody
   const [locationStatus, setLocationStatus] = useState('Operativo - Campo');
+  const [assignedTo, setAssignedTo] = useState('');
+  const [areaProject, setAreaProject] = useState('');
   const [notes, setNotes] = useState('');
+
+  // Block 3: Maintenance & Calibration
+  const [warrantyExpiresAt, setWarrantyExpiresAt] = useState('');
+  const [inspectionIntervalDays, setInspectionIntervalDays] = useState<string>('');
+  const [lastMaintenanceAt, setLastMaintenanceAt] = useState('');
+  const [nextMaintenanceAt, setNextMaintenanceAt] = useState('');
+  const [requiresCalibration, setRequiresCalibration] = useState(false);
+  const [calibrationIntervalDays, setCalibrationIntervalDays] = useState<string>('');
+  const [nextCalibrationAt, setNextCalibrationAt] = useState('');
+
+  // Block 4: Security & Disposal (ISO 27001)
+  const [dataClassification, setDataClassification] = useState<DataClassification>('Interno');
+  const [diskEncrypted, setDiskEncrypted] = useState<DiskEncryptedOption>('N/A');
+  const [disposalDate, setDisposalDate] = useState('');
+  const [disposalReason, setDisposalReason] = useState('');
+  const [secureWipeVerified, setSecureWipeVerified] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
+    setSection('general');
     setError('');
     if (editingItem) {
       setId(editingItem.id);
@@ -44,6 +83,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       setSubcategory(editingItem.subcategory);
       setDescription(editingItem.description);
       setBrandModel(editingItem.brand_model);
+      setSerialNumber(editingItem.serial_number || '');
       setQuantity(editingItem.quantity);
       setUnit(editingItem.unit);
       setOriginalCurrency(editingItem.original_currency);
@@ -51,12 +91,31 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       setSupplierInvoice(editingItem.supplier_invoice);
       setPurchaseDate(editingItem.purchase_date);
       setLocationStatus(editingItem.location_status);
+      setAssignedTo(editingItem.assigned_to || '');
+      setAreaProject(editingItem.area_project || '');
       setNotes(editingItem.notes || '');
+      setWarrantyExpiresAt(editingItem.warranty_expires_at || '');
+      setInspectionIntervalDays(
+        editingItem.inspection_interval_days ? String(editingItem.inspection_interval_days) : ''
+      );
+      setLastMaintenanceAt(editingItem.last_maintenance_at || '');
+      setNextMaintenanceAt(editingItem.next_maintenance_at || '');
+      setRequiresCalibration(Boolean(editingItem.requires_calibration));
+      setCalibrationIntervalDays(
+        editingItem.calibration_interval_days ? String(editingItem.calibration_interval_days) : ''
+      );
+      setNextCalibrationAt(editingItem.next_calibration_at || '');
+      setDataClassification(editingItem.data_classification || 'Interno');
+      setDiskEncrypted(editingItem.disk_encrypted || 'N/A');
+      setDisposalDate(editingItem.disposal_date || '');
+      setDisposalReason(editingItem.disposal_reason || '');
+      setSecureWipeVerified(Boolean(editingItem.secure_wipe_verified));
     } else {
       setCategoryId('01');
       setSubcategory('');
       setDescription('');
       setBrandModel('');
+      setSerialNumber('');
       setQuantity(1);
       setUnit('Unid.');
       setOriginalCurrency('PYG');
@@ -64,7 +123,21 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       setSupplierInvoice('');
       setPurchaseDate(new Date().toISOString().slice(0, 10));
       setLocationStatus('Operativo - Campo');
+      setAssignedTo('');
+      setAreaProject('');
       setNotes('');
+      setWarrantyExpiresAt('');
+      setInspectionIntervalDays('');
+      setLastMaintenanceAt('');
+      setNextMaintenanceAt('');
+      setRequiresCalibration(false);
+      setCalibrationIntervalDays('');
+      setNextCalibrationAt('');
+      setDataClassification('Interno');
+      setDiskEncrypted('N/A');
+      setDisposalDate('');
+      setDisposalReason('');
+      setSecureWipeVerified(false);
       api.getNextId('01').then((res) => setId(res.id)).catch(() => {});
     }
   }, [isOpen, editingItem]);
@@ -83,12 +156,19 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
     }
   };
 
+  const applyInspectionInterval = (days: number) => {
+    setInspectionIntervalDays(String(days));
+    const base = lastMaintenanceAt || new Date().toISOString().slice(0, 10);
+    setNextMaintenanceAt(addDaysIso(base, days));
+  };
+
   const totalCostPyg = Math.max(0, Math.round(quantity * unitCostPyg));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!description.trim()) {
+      setSection('general');
       setError('Ingresá una descripción para el activo.');
       return;
     }
@@ -103,6 +183,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
         subcategory: subcategory.trim(),
         description: description.trim(),
         brand_model: brandModel.trim() || 'S/D',
+        serial_number: serialNumber.trim(),
         quantity: Number(quantity) || 1,
         unit: unit.trim() || 'Unid.',
         original_currency: originalCurrency.trim() || 'PYG',
@@ -111,7 +192,21 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
         supplier_invoice: supplierInvoice.trim(),
         purchase_date: purchaseDate.trim(),
         location_status: locationStatus.trim() || 'Operativo - Campo',
-        notes: notes.trim()
+        assigned_to: assignedTo.trim(),
+        area_project: areaProject.trim(),
+        notes: notes.trim(),
+        warranty_expires_at: warrantyExpiresAt || null,
+        inspection_interval_days: inspectionIntervalDays ? Number(inspectionIntervalDays) : null,
+        last_maintenance_at: lastMaintenanceAt || null,
+        next_maintenance_at: nextMaintenanceAt || null,
+        requires_calibration: requiresCalibration,
+        calibration_interval_days: calibrationIntervalDays ? Number(calibrationIntervalDays) : null,
+        next_calibration_at: nextCalibrationAt || null,
+        data_classification: dataClassification,
+        disk_encrypted: diskEncrypted,
+        disposal_date: disposalDate || null,
+        disposal_reason: disposalReason.trim(),
+        secure_wipe_verified: secureWipeVerified
       };
 
       if (editingItem) {
@@ -128,6 +223,13 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
     }
   };
 
+  const sectionTabs: { key: FormSection; label: string; icon: React.ReactNode }[] = [
+    { key: 'general', label: 'Identificación', icon: <Package className="w-3.5 h-3.5" /> },
+    { key: 'custody', label: 'Custodia', icon: <UserCheck className="w-3.5 h-3.5" /> },
+    { key: 'maintenance', label: 'Mantenimiento ISO', icon: <Wrench className="w-3.5 h-3.5" /> },
+    { key: 'security', label: 'Seguridad / Baja', icon: <ShieldAlert className="w-3.5 h-3.5" /> }
+  ];
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
@@ -137,7 +239,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
               {editingItem ? `Editar Activo · ${editingItem.id}` : 'Registrar Nuevo Activo'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Completá los datos patrimoniales del equipo o insumo
+              Registro Maestro compatible con ISO 9001 e ISO/IEC 27001
             </p>
           </div>
           <button
@@ -148,6 +250,25 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
           </button>
         </div>
 
+        {/* Section Tabs */}
+        <div className="px-6 pt-3 pb-2 border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-1.5 bg-slate-50/70 dark:bg-slate-950/50">
+          {sectionTabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setSection(t.key)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+                section === t.key
+                  ? 'bg-brand-700 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+            >
+              {t.icon}
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4">
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300">
@@ -155,202 +276,444 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Código General
-              </label>
-              <div className="relative">
+          {section === 'general' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Código General
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={id}
+                      onChange={(e) => setId(e.target.value)}
+                      disabled={Boolean(editingItem)}
+                      className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-60 focus:outline-none focus:border-brand-600"
+                      required
+                    />
+                    {!editingItem && (
+                      <Sparkles className="w-3.5 h-3.5 text-brand-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    )}
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Categoría
+                  </label>
+                  <select
+                    value={categoryId}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                  Descripción del Artículo / Activo *
+                </label>
                 <input
                   type="text"
-                  value={id}
-                  onChange={(e) => setId(e.target.value)}
-                  disabled={Boolean(editingItem)}
-                  className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 disabled:opacity-60 focus:outline-none focus:border-brand-600"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Ej: Batería Inteligente DJI Mavic 3"
+                  className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
                   required
                 />
-                {!editingItem && (
-                  <Sparkles className="w-3.5 h-3.5 text-brand-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Subcategoría / Tipo
+                  </label>
+                  <input
+                    type="text"
+                    value={subcategory}
+                    onChange={(e) => setSubcategory(e.target.value)}
+                    placeholder="Activo Fijo, Insumo..."
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Marca / Modelo
+                  </label>
+                  <input
+                    type="text"
+                    value={brandModel}
+                    onChange={(e) => setBrandModel(e.target.value)}
+                    placeholder="Ej: DJI Mavic 3"
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    N° de Serie (ISO)
+                  </label>
+                  <input
+                    type="text"
+                    value={serialNumber}
+                    onChange={(e) => setSerialNumber(e.target.value)}
+                    placeholder="S/N del fabricante"
+                    className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Cantidad
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={quantity}
+                    onChange={(e) => setQuantity(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Unidad
+                  </label>
+                  <input
+                    type="text"
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value)}
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Moneda Orig.
+                  </label>
+                  <input
+                    type="text"
+                    value={originalCurrency}
+                    onChange={(e) => setOriginalCurrency(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Costo Unit. (PYG)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={unitCostPyg}
+                    onChange={(e) => setUnitCostPyg(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-brand-50/70 dark:bg-brand-950/30 border border-brand-200/70 dark:border-brand-900/50 flex items-center justify-between">
+                <span className="text-xs font-medium text-brand-800 dark:text-brand-300">
+                  Costo Total Neto Calculado (PYG)
+                </span>
+                <span className="text-sm font-bold font-mono text-brand-700 dark:text-brand-400">
+                  {formatPYG(totalCostPyg)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Proveedor y N° Factura
+                  </label>
+                  <input
+                    type="text"
+                    value={supplierInvoice}
+                    onChange={(e) => setSupplierInvoice(e.target.value)}
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Fecha Compra
+                  </label>
+                  <input
+                    type="text"
+                    value={purchaseDate}
+                    onChange={(e) => setPurchaseDate(e.target.value)}
+                    placeholder="YYYY-MM-DD o S/D"
+                    className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {section === 'custody' && (
+            <>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                  Estado / Ubicación Actual
+                </label>
+                <input
+                  type="text"
+                  value={locationStatus}
+                  onChange={(e) => setLocationStatus(e.target.value)}
+                  placeholder="Operativo - Campo, Instalado - Sede, En Depósito..."
+                  className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Responsable Actual (Custodio ISO 27001)
+                  </label>
+                  <input
+                    type="text"
+                    value={assignedTo}
+                    onChange={(e) => setAssignedTo(e.target.value)}
+                    placeholder="Nombre del responsable asignado"
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Área / Proyecto
+                  </label>
+                  <input
+                    type="text"
+                    value={areaProject}
+                    onChange={(e) => setAreaProject(e.target.value)}
+                    placeholder="Ej: Carbono Chaco, Fotogrametría, Sede"
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                  Notas / Observaciones
+                </label>
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Accesorios incluidos, detalles de uso, observaciones de auditoría..."
+                  className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </>
+          )}
+
+          {section === 'maintenance' && (
+            <>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Frecuencia de Inspección / Mantenimiento (ISO 9001 7.1.3)
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      [14, '2 sem.'],
+                      [30, '1 mes'],
+                      [90, '3 meses'],
+                      [180, '6 meses']
+                    ].map(([days, label]) => (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() => applyInspectionInterval(Number(days))}
+                        className="px-2 py-1 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-slate-800 transition"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      Cada cuántos días
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={inspectionIntervalDays}
+                      onChange={(e) => setInspectionIntervalDays(e.target.value)}
+                      placeholder="Ej: 30, 90..."
+                      className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      Último mantenimiento
+                    </label>
+                    <input
+                      type="date"
+                      value={lastMaintenanceAt}
+                      onChange={(e) => setLastMaintenanceAt(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      Próximo programado (Alerta)
+                    </label>
+                    <input
+                      type="date"
+                      value={nextMaintenanceAt}
+                      onChange={(e) => setNextMaintenanceAt(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={requiresCalibration}
+                    onChange={(e) => setRequiresCalibration(e.target.checked)}
+                    className="rounded border-slate-300 text-brand-700"
+                  />
+                  Equipo de medición / precisión que requiere calibración periódica (ISO 9001 7.1.5)
+                </label>
+
+                {requiresCalibration && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                        Intervalo calibración (días)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={calibrationIntervalDays}
+                        onChange={(e) => setCalibrationIntervalDays(e.target.value)}
+                        placeholder="Ej: 180 o 365"
+                        className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                        Próxima calibración (Alerta)
+                      </label>
+                      <input
+                        type="date"
+                        value={nextCalibrationAt}
+                        onChange={(e) => setNextCalibrationAt(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Categoría
-              </label>
-              <select
-                value={categoryId}
-                onChange={(e) => handleCategoryChange(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              >
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                  Vencimiento de Garantía (opcional)
+                </label>
+                <input
+                  type="date"
+                  value={warrantyExpiresAt}
+                  onChange={(e) => setWarrantyExpiresAt(e.target.value)}
+                  className="w-full sm:w-1/2 px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+            </>
+          )}
 
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-              Descripción del Artículo / Activo *
-            </label>
-            <input
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ej: Batería Inteligente DJI Mavic 3"
-              className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              required
-            />
-          </div>
+          {section === 'security' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Clasificación de Datos (ISO 27001)
+                  </label>
+                  <select
+                    value={dataClassification}
+                    onChange={(e) => setDataClassification(e.target.value as DataClassification)}
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  >
+                    <option value="Público">Público</option>
+                    <option value="Interno">Interno</option>
+                    <option value="Confidencial">Confidencial</option>
+                  </select>
+                </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Subcategoría / Tipo
-              </label>
-              <input
-                type="text"
-                value={subcategory}
-                onChange={(e) => setSubcategory(e.target.value)}
-                placeholder="Ej: Activo Fijo Principal, Herramienta..."
-                className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              />
-            </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    Cifrado de Disco / Almacenamiento
+                  </label>
+                  <select
+                    value={diskEncrypted}
+                    onChange={(e) => setDiskEncrypted(e.target.value as DiskEncryptedOption)}
+                    className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                  >
+                    <option value="N/A">N/A (No almacena datos)</option>
+                    <option value="Sí">Sí (BitLocker / FileVault activo)</option>
+                    <option value="No">No (Pendiente de cifrar)</option>
+                  </select>
+                </div>
+              </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Marca / Modelo / Código
-              </label>
-              <input
-                type="text"
-                value={brandModel}
-                onChange={(e) => setBrandModel(e.target.value)}
-                placeholder="Ej: DJI / Cod: 123456"
-                className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Cantidad
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={quantity}
-                onChange={(e) => setQuantity(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Unidad
-              </label>
-              <input
-                type="text"
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                placeholder="Unid., Kit, Set..."
-                className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Moneda Orig.
-              </label>
-              <input
-                type="text"
-                value={originalCurrency}
-                onChange={(e) => setOriginalCurrency(e.target.value)}
-                placeholder="PYG o USD (250.00)"
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Costo Unit. (PYG)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={unitCostPyg}
-                onChange={(e) => setUnitCostPyg(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              />
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-brand-50/70 dark:bg-brand-950/30 border border-brand-200/70 dark:border-brand-900/50 flex items-center justify-between">
-            <span className="text-xs font-medium text-brand-800 dark:text-brand-300">
-              Costo Total Neto Calculado (PYG)
-            </span>
-            <span className="text-sm font-bold font-mono text-brand-700 dark:text-brand-400">
-              {formatPYG(totalCostPyg)}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Proveedor y N° Factura
-              </label>
-              <input
-                type="text"
-                value={supplierInvoice}
-                onChange={(e) => setSupplierInvoice(e.target.value)}
-                placeholder="Ej: Factura 001-036-001444"
-                className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Fecha Compra
-              </label>
-              <input
-                type="text"
-                value={purchaseDate}
-                onChange={(e) => setPurchaseDate(e.target.value)}
-                placeholder="YYYY-MM-DD o S/D"
-                className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-              Estado / Ubicación Actual
-            </label>
-            <input
-              type="text"
-              value={locationStatus}
-              onChange={(e) => setLocationStatus(e.target.value)}
-              placeholder="Ej: Operativo - Campo, Instalado - Sede, En Depósito..."
-              className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-              Notas / Observaciones
-            </label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Número de serie, garantía, accesorios incluidos..."
-              className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-600"
-            />
-          </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+                  Disposición Final / Baja Segura (ISO 27001 A.7.14)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      Fecha de baja
+                    </label>
+                    <input
+                      type="date"
+                      value={disposalDate}
+                      onChange={(e) => setDisposalDate(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      Motivo de baja
+                    </label>
+                    <input
+                      type="text"
+                      value={disposalReason}
+                      onChange={(e) => setDisposalReason(e.target.value)}
+                      placeholder="Obsolescencia, daño irreparable, venta..."
+                      className="w-full px-3 py-2 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={secureWipeVerified}
+                    onChange={(e) => setSecureWipeVerified(e.target.checked)}
+                    className="rounded border-slate-300 text-brand-700"
+                  />
+                  Borrado seguro / sanitización de discos o tarjetas SD verificado antes de reparar o dar de baja
+                </label>
+              </div>
+            </>
+          )}
 
           <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100 dark:border-slate-800">
             <button

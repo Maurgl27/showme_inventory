@@ -9,7 +9,7 @@ import {
   CartesianGrid,
   Cell
 } from 'recharts';
-import { Award, PieChart } from 'lucide-react';
+import { Award, PieChart, ShieldCheck } from 'lucide-react';
 import type { StatsResponse } from '../types';
 import { formatPYG, formatPercent } from '../utils/format';
 
@@ -44,8 +44,98 @@ export const StatsView: React.FC<StatsViewProps> = ({ stats }) => {
     valor: c.total_value_pyg
   }));
 
+  const kpis = stats.isoKpis;
+
   return (
     <div className="space-y-6">
+      {/* ISO 9001 / 27001 KPIs */}
+      {kpis && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-brand-700 dark:text-brand-400" />
+                Indicadores Operativos ISO 9001 / ISO 27001
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Metas trimestrales de mejora continua y trazabilidad patrimonial
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-600 dark:text-slate-300">
+                  Inventario Verificado (90d)
+                </span>
+                <span className="font-mono text-[11px] text-slate-400">Meta ≥ 98%</span>
+              </div>
+              <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+                {kpis.verifiedPercent.toFixed(1)}%
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    kpis.verifiedPercent >= 98 ? 'bg-emerald-600' : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${Math.min(100, kpis.verifiedPercent)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                {kpis.verifiedCount} de {stats.totalItems} activos verificados físicamente
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-600 dark:text-slate-300">
+                  Mantenimiento Preventivo al Día
+                </span>
+                <span className="font-mono text-[11px] text-slate-400">Meta ≥ 90%</span>
+              </div>
+              <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+                {kpis.maintenanceCompliancePercent.toFixed(1)}%
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    kpis.maintenanceCompliancePercent >= 90 ? 'bg-emerald-600' : 'bg-rose-500'
+                  }`}
+                  style={{ width: `${Math.min(100, kpis.maintenanceCompliancePercent)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                {kpis.maintenanceScheduledCount} programados · {kpis.maintenanceOverdueCount} vencidos
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-600 dark:text-slate-300">
+                  Entregas con Acta Firmada
+                </span>
+                <span className="font-mono text-[11px] text-slate-400">Meta 100%</span>
+              </div>
+              <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+                {kpis.signedActasPercent.toFixed(1)}%
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    kpis.signedActasPercent >= 100 ? 'bg-emerald-600' : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${Math.min(100, kpis.signedActasPercent)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                {kpis.signedActasCount} de {kpis.totalActasCount} actas firmadas
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Executive Table by Category */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">

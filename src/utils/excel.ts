@@ -22,7 +22,11 @@ export function exportInventoryToExcel(items: InventoryItem[], byCategory: Categ
       'Costo Total Neto (PYG)',
       'Proveedor y N° Factura',
       'Fecha Compra',
-      'Estado / Ubicación'
+      'Estado / Ubicación',
+      'N° de Serie',
+      'Responsable Actual',
+      'Clasificación ISO 27001',
+      'Próximo Mantenimiento'
     ]
   ];
 
@@ -40,7 +44,11 @@ export function exportInventoryToExcel(items: InventoryItem[], byCategory: Categ
     item.total_cost_pyg,
     item.supplier_invoice,
     item.purchase_date,
-    item.location_status
+    item.location_status,
+    item.serial_number || '',
+    item.assigned_to || '',
+    item.data_classification || 'Interno',
+    item.next_maintenance_at || ''
   ]);
 
   const totalUnits = items.reduce((a, b) => a + Number(b.quantity || 0), 0);
