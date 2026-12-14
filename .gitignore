@@ -6,6 +6,7 @@ data/
 .env.*.local
 GUIA_DETALLADA.md
 CAMBIOS_ONLINE_SUPABASE.md
+Brochure_Ventas_ShowMe_Inventory.html
 .DS_Store
 Thumbs.db
 *.log
