@@ -18,6 +18,7 @@ import type { Session } from '@supabase/supabase-js';
 import type {
   AuditCheck,
   AuditSchedule,
+  AuditTemplate,
   Category,
   InventoryItem,
   ItemMovement,
@@ -62,6 +63,7 @@ export default function App() {
   const [movements, setMovements] = useState<ItemMovement[]>([]);
   const [schedules, setSchedules] = useState<AuditSchedule[]>([]);
   const [auditChecks, setAuditChecks] = useState<AuditCheck[]>([]);
+  const [auditTemplates, setAuditTemplates] = useState<AuditTemplate[]>([]);
   const [licenses, setLicenses] = useState<SoftwareLicense[]>([]);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -94,16 +96,25 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [metaRes, itemsRes, movementsRes, statsRes, schedulesRes, checksRes, licensesRes] =
-        await Promise.all([
-          api.getMeta(),
-          api.getItems(),
-          api.getMovements(),
-          api.getStats(),
-          api.getAuditSchedules(),
-          api.getAuditChecks(),
-          api.getSoftwareLicenses()
-        ]);
+      const [
+        metaRes,
+        itemsRes,
+        movementsRes,
+        statsRes,
+        schedulesRes,
+        checksRes,
+        templatesRes,
+        licensesRes
+      ] = await Promise.all([
+        api.getMeta(),
+        api.getItems(),
+        api.getMovements(),
+        api.getStats(),
+        api.getAuditSchedules(),
+        api.getAuditChecks(),
+        api.getAuditTemplates(),
+        api.getSoftwareLicenses()
+      ]);
       setCategories(metaRes.categories);
       setLanUrl(metaRes.lanUrl || window.location.origin);
       setItems(itemsRes);
@@ -111,6 +122,7 @@ export default function App() {
       setStats(statsRes);
       setSchedules(schedulesRes);
       setAuditChecks(checksRes);
+      setAuditTemplates(templatesRes);
       setLicenses(licensesRes);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Error conectando con Supabase');
@@ -506,8 +518,10 @@ export default function App() {
                     alerts={systemAlerts}
                     schedules={schedules}
                     auditChecks={auditChecks}
+                    auditTemplates={auditTemplates}
                     items={items}
                     categories={categories}
+                    userEmail={session.user.email}
                     onOpenItem={(id) => setDetailItemId(id)}
                     onRefresh={refreshAll}
                     onNotify={notify}
@@ -547,6 +561,7 @@ export default function App() {
       <ItemFormModal
         isOpen={formOpen}
         categories={categories}
+        auditTemplates={auditTemplates}
         editingItem={editingItem}
         onClose={() => setFormOpen(false)}
         onSaved={() => {

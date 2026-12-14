@@ -2,7 +2,9 @@ import { supabase } from './lib/supabase';
 import type {
   AccessoryCheckItem,
   AuditCheck,
+  AuditCheckResult,
   AuditSchedule,
+  AuditTemplate,
   Category,
   CategoryStat,
   InventoryItem,
@@ -92,6 +94,9 @@ function buildIsoItemFields(payload: Partial<InventoryItem>) {
   }
   if (payload.secure_wipe_verified !== undefined) {
     fields.secure_wipe_verified = Boolean(payload.secure_wipe_verified);
+  }
+  if (payload.audit_checklist !== undefined) {
+    fields.audit_checklist = payload.audit_checklist.map((s) => s.trim()).filter(Boolean);
   }
   return fields;
 }
@@ -667,6 +672,7 @@ export const api = {
     schedule_id?: number | null;
     status_found: AuditCheck['status_found'];
     notes?: string;
+    checklist_results?: AuditCheckResult[];
   }): Promise<AuditCheck> => {
     const {
       data: { user }
@@ -681,7 +687,8 @@ export const api = {
         verified_at: nowIso,
         verified_by: user?.id ?? null,
         status_found: payload.status_found,
-        notes: (payload.notes || '').trim()
+        notes: (payload.notes || '').trim(),
+        checklist_results: payload.checklist_results || []
       })
       .select('*')
       .single();
@@ -689,6 +696,49 @@ export const api = {
 
     await supabase.from('items').update({ last_verified_at: nowIso }).eq('id', payload.item_id);
     return data as AuditCheck;
+  },
+
+  // Audit Templates (Basic & Reusable)
+  getAuditTemplates: async (): Promise<AuditTemplate[]> => {
+    const { data, error } = await supabase
+      .from('audit_templates')
+      .select('*')
+      .order('is_default', { ascending: false })
+      .order('name', { ascending: true });
+    throwIfError(error);
+    return (data || []).map((t) => ({
+      ...t,
+      items: Array.isArray(t.items) ? t.items : []
+    })) as AuditTemplate[];
+  },
+
+  createAuditTemplate: async (name: string, items: string[]): Promise<AuditTemplate> => {
+    const { data, error } = await supabase
+      .from('audit_templates')
+      .insert({
+        name: name.trim(),
+        is_default: false,
+        items: items.map((s) => s.trim()).filter(Boolean)
+      })
+      .select('*')
+      .single();
+    throwIfError(error);
+    return data as AuditTemplate;
+  },
+
+  updateAuditTemplate: async (id: number, patch: { name?: string; items?: string[] }) => {
+    const body: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.name !== undefined) body.name = patch.name.trim();
+    if (patch.items !== undefined) body.items = patch.items.map((s) => s.trim()).filter(Boolean);
+    const { error } = await supabase.from('audit_templates').update(body).eq('id', id);
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  deleteAuditTemplate: async (id: number) => {
+    const { error } = await supabase.from('audit_templates').delete().eq('id', id);
+    throwIfError(error);
+    return { ok: true };
   },
 
   // Software Licenses & Offboarding

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { X, Save, Sparkles, Package, UserCheck, Wrench, ShieldAlert } from 'lucide-react';
+import { X, Save, Sparkles, Package, UserCheck, Wrench, ShieldAlert, Plus, Trash2 } from 'lucide-react';
 import type {
+  AuditTemplate,
   Category,
   DataClassification,
   DiskEncryptedOption,
@@ -12,6 +13,7 @@ import { formatPYG } from '../utils/format';
 interface ItemFormModalProps {
   isOpen: boolean;
   categories: Category[];
+  auditTemplates: AuditTemplate[];
   editingItem: InventoryItem | null;
   onClose: () => void;
   onSaved: () => void;
@@ -28,6 +30,7 @@ function addDaysIso(baseDate: string, days: number): string {
 export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   isOpen,
   categories,
+  auditTemplates,
   editingItem,
   onClose,
   onSaved
@@ -62,6 +65,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   const [requiresCalibration, setRequiresCalibration] = useState(false);
   const [calibrationIntervalDays, setCalibrationIntervalDays] = useState<string>('');
   const [nextCalibrationAt, setNextCalibrationAt] = useState('');
+  const [auditChecklist, setAuditChecklist] = useState<string[]>([]);
+  const [newCheckItem, setNewCheckItem] = useState('');
 
   // Block 4: Security & Disposal (ISO 27001)
   const [dataClassification, setDataClassification] = useState<DataClassification>('Interno');
@@ -105,6 +110,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
         editingItem.calibration_interval_days ? String(editingItem.calibration_interval_days) : ''
       );
       setNextCalibrationAt(editingItem.next_calibration_at || '');
+      setAuditChecklist(Array.isArray(editingItem.audit_checklist) ? editingItem.audit_checklist : []);
+      setNewCheckItem('');
       setDataClassification(editingItem.data_classification || 'Interno');
       setDiskEncrypted(editingItem.disk_encrypted || 'N/A');
       setDisposalDate(editingItem.disposal_date || '');
@@ -133,6 +140,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       setRequiresCalibration(false);
       setCalibrationIntervalDays('');
       setNextCalibrationAt('');
+      setAuditChecklist([]);
+      setNewCheckItem('');
       setDataClassification('Interno');
       setDiskEncrypted('N/A');
       setDisposalDate('');
@@ -206,7 +215,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
         disk_encrypted: diskEncrypted,
         disposal_date: disposalDate || null,
         disposal_reason: disposalReason.trim(),
-        secure_wipe_verified: secureWipeVerified
+        secure_wipe_verified: secureWipeVerified,
+        audit_checklist: auditChecklist
       };
 
       if (editingItem) {
@@ -635,6 +645,105 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
                   onChange={(e) => setWarrantyExpiresAt(e.target.value)}
                   className="w-full sm:w-1/2 px-3 py-2 text-sm font-mono rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                 />
+              </div>
+
+              {/* Custom Audit Checklist per product */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+                      Auditoría Particular de este Producto
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {auditChecklist.length === 0
+                        ? 'Actualmente usa la Auditoría Básica General'
+                        : `Auditoría particular activa (${auditChecklist.length} puntos)`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {auditTemplates.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => setAuditChecklist([...tpl.items])}
+                        className="px-2 py-1 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-brand-50 hover:text-brand-700 dark:hover:bg-slate-800 transition"
+                      >
+                        Cargar: {tpl.name.split(' ')[0]}
+                      </button>
+                    ))}
+                    {auditChecklist.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAuditChecklist([])}
+                        className="px-2 py-1 text-[11px] font-medium rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                      >
+                        Usar Básica
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {auditChecklist.length > 0 && (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {auditChecklist.map((point, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono text-slate-400 w-5">{idx + 1}.</span>
+                        <input
+                          type="text"
+                          value={point}
+                          onChange={(e) =>
+                            setAuditChecklist((prev) =>
+                              prev.map((p, i) => (i === idx ? e.target.value : p))
+                            )
+                          }
+                          className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAuditChecklist((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="p-1 text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newCheckItem}
+                    onChange={(e) => setNewCheckItem(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const val = newCheckItem.trim();
+                        if (val) {
+                          setAuditChecklist((prev) => [...prev, val]);
+                          setNewCheckItem('');
+                        }
+                      }
+                    }}
+                    placeholder="Agregar punto de control particular (ej: Revisar estado de hélices)..."
+                    className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = newCheckItem.trim();
+                      if (val) {
+                        setAuditChecklist((prev) => [...prev, val]);
+                        setNewCheckItem('');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-brand-700 text-white text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Añadir
+                  </button>
+                </div>
               </div>
             </>
           )}

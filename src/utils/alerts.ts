@@ -210,6 +210,31 @@ export function computeSystemAlerts(params: {
   return alerts.sort((a, b) => order[a.severity] - order[b.severity]);
 }
 
+export function openGoogleCalendarReminder(params: {
+  title: string;
+  description: string;
+  dateStr: string;
+  intervalDays?: number;
+}) {
+  const start = params.dateStr.replace(/-/g, '');
+  const nextDay = new Date(`${params.dateStr.slice(0, 10)}T12:00:00`);
+  nextDay.setDate(nextDay.getDate() + 1);
+  const end = nextDay.toISOString().slice(0, 10).replace(/-/g, '');
+
+  const url = new URL('https://calendar.google.com/calendar/render');
+  url.searchParams.set('action', 'TEMPLATE');
+  url.searchParams.set('text', `[SHOWMEWHERE ISO] ${params.title}`);
+  url.searchParams.set('dates', `${start}/${end}`);
+  url.searchParams.set(
+    'details',
+    `${params.description}\n\nSistema de Inventario: ${window.location.origin}`
+  );
+  if (params.intervalDays && params.intervalDays > 0) {
+    url.searchParams.set('recur', `RRULE:FREQ=DAILY;INTERVAL=${params.intervalDays}`);
+  }
+  window.open(url.toString(), '_blank', 'noopener,noreferrer');
+}
+
 export function downloadIcsReminder(params: {
   title: string;
   description: string;
@@ -219,7 +244,7 @@ export function downloadIcsReminder(params: {
   const cleanDate = params.dateStr.replace(/-/g, '');
   const uid = `sw-${Date.now()}@showmewhere.com`;
   const rrule = params.intervalDays
-    ? `\nRRULE:FREQ=DAILY;INTERVAL=${params.intervalDays}`
+    ? `RRULE:FREQ=DAILY;INTERVAL=${params.intervalDays}`
     : '';
 
   const ics = [
@@ -231,7 +256,7 @@ export function downloadIcsReminder(params: {
     `DTSTART;VALUE=DATE:${cleanDate}`,
     `SUMMARY:${params.title}`,
     `DESCRIPTION:${params.description.replace(/\n/g, ' ')}`,
-    ...(rrule ? [rrule.trim()] : []),
+    ...(rrule ? [rrule] : []),
     'END:VEVENT',
     'END:VCALENDAR'
   ].join('\r\n');

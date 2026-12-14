@@ -42,6 +42,8 @@ export interface InventoryItem {
   disposal_date?: string | null;
   disposal_reason?: string;
   secure_wipe_verified?: boolean;
+  // Custom ISO Audit Checklist per asset (empty => uses Basic template)
+  audit_checklist?: string[];
   created_at?: string;
   updated_at?: string;
   attachment_count?: number;
@@ -115,6 +117,11 @@ export interface AuditSchedule {
   created_at?: string;
 }
 
+export interface AuditCheckResult {
+  label: string;
+  passed: boolean;
+}
+
 export interface AuditCheck {
   id: number;
   item_id: string;
@@ -123,6 +130,16 @@ export interface AuditCheck {
   verified_by?: string | null;
   status_found: 'Conforme' | 'Con observaciones' | 'No encontrado';
   notes: string;
+  checklist_results?: AuditCheckResult[];
+}
+
+export interface AuditTemplate {
+  id: number;
+  name: string;
+  is_default: boolean;
+  items: string[];
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface SoftwareLicense {
