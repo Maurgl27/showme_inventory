@@ -703,19 +703,31 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             onClick={() => handleUpdateAccounting(inv, 'Verificada')}
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center gap-1"
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition ${
+                              inv.accounting_status === 'Verificada'
+                                ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-500/30'
+                                : 'border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 text-emerald-700/60 dark:text-emerald-400/60 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50 hover:text-emerald-800 dark:hover:text-emerald-300'
+                            }`}
                           >
                             <CheckCircle2 className="w-3 h-3" /> Verificada
                           </button>
                           <button
                             onClick={() => handleUpdateAccounting(inv, 'Observada')}
-                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold flex items-center gap-1"
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition ${
+                              inv.accounting_status === 'Observada'
+                                ? 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-500/30'
+                                : 'border border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 text-rose-700/60 dark:text-rose-400/60 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 hover:text-rose-800 dark:hover:text-rose-300'
+                            }`}
                           >
                             <AlertCircle className="w-3 h-3" /> Observada
                           </button>
                           <button
                             onClick={() => handleUpdateAccounting(inv, 'Pendiente')}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-500 flex items-center gap-1"
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition ${
+                              inv.accounting_status === 'Pendiente'
+                                ? 'bg-amber-500 text-white shadow-sm ring-2 ring-amber-500/30'
+                                : 'border border-slate-200 dark:border-slate-700 bg-transparent text-slate-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 hover:text-amber-600 dark:hover:text-amber-300'
+                            }`}
                           >
                             <Clock className="w-3 h-3" /> Pendiente
                           </button>

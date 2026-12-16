@@ -56,6 +56,46 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+async function compressImageBlobIfLarge(
+  blob: Blob,
+  mimeType: string
+): Promise<{ blob: Blob; mimeType: string }> {
+  if (!mimeType.startsWith('image/') || blob.size <= 900 * 1024) {
+    return { blob, mimeType };
+  }
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ''));
+      r.onerror = () => reject(new Error('read error'));
+      r.readAsDataURL(blob);
+    });
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('img decode error'));
+      i.src = dataUrl;
+    });
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { blob, mimeType };
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const compressed = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.82)
+    );
+    if (compressed && compressed.size < blob.size) {
+      return { blob: compressed, mimeType: 'image/jpeg' };
+    }
+    return { blob, mimeType };
+  } catch {
+    return { blob, mimeType };
+  }
+}
+
 async function sendFileToDriveWebhook(params: {
   webhookUrl: string;
   fileName: string;
@@ -63,22 +103,43 @@ async function sendFileToDriveWebhook(params: {
   base64Data: string;
   invoiceDate: string;
 }): Promise<{ fileId: string; webViewLink: string }> {
-  const res = await fetch(params.webhookUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({
-      fileName: params.fileName,
-      mimeType: params.mimeType,
-      base64Data: params.base64Data,
-      invoiceDate: params.invoiceDate
-    })
-  });
-  const json = (await res.json()) as {
-    ok?: boolean;
-    fileId?: string;
-    webViewLink?: string;
-    error?: string;
+  const payload = {
+    webhookUrl: params.webhookUrl.trim(),
+    fileName: params.fileName,
+    mimeType: params.mimeType,
+    base64Data: params.base64Data,
+    invoiceDate: params.invoiceDate
   };
+
+  let res = await fetch('/api/drive-upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  if (res.status === 404) {
+    res = await fetch(params.webhookUrl.trim(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        fileName: params.fileName,
+        mimeType: params.mimeType,
+        base64Data: params.base64Data,
+        invoiceDate: params.invoiceDate
+      })
+    });
+  }
+
+  const rawText = await res.text();
+  let json: { ok?: boolean; fileId?: string; webViewLink?: string; error?: string } = {};
+  try {
+    json = JSON.parse(rawText);
+  } catch {
+    throw new Error(
+      `Respuesta inválida de Google Drive (HTTP ${res.status}). Verificá la URL /exec y que el acceso sea "Cualquier persona".`
+    );
+  }
+
   if (!res.ok || !json.ok) {
     throw new Error(json.error || `Error Drive HTTP ${res.status}`);
   }
@@ -1198,6 +1259,7 @@ export const api = {
     let storagePath = '';
     let fileName = '';
     let mimeType = '';
+    let driveMimeType = '';
     let base64Data = '';
 
     if (file) {
@@ -1211,7 +1273,9 @@ export const api = {
         .upload(storagePath, file, { contentType: mimeType, upsert: false });
       throwIfError(upErr);
 
-      base64Data = await blobToBase64(file);
+      const prepared = await compressImageBlobIfLarge(file, mimeType);
+      driveMimeType = prepared.mimeType;
+      base64Data = await blobToBase64(prepared.blob);
     }
 
     const webhookUrl = await api.getDriveWebhookUrl();
@@ -1251,7 +1315,7 @@ export const api = {
         const driveRes = await sendFileToDriveWebhook({
           webhookUrl,
           fileName: cleanFileName,
-          mimeType,
+          mimeType: driveMimeType || mimeType,
           base64Data,
           invoiceDate: payload.invoice_date
         });
@@ -1296,13 +1360,14 @@ export const api = {
     throwIfError(dlErr);
     if (!blob) throw new Error('No se pudo descargar el archivo desde Storage.');
 
-    const base64Data = await blobToBase64(blob);
+    const prepared = await compressImageBlobIfLarge(blob, invoice.mime_type || 'application/pdf');
+    const base64Data = await blobToBase64(prepared.blob);
     const cleanFileName = `${invoice.invoice_date}_${invoice.invoice_number.replace(/[^a-zA-Z0-9_-]/g, '_')}_${invoice.file_name || 'comprobante.pdf'}`;
 
     const driveRes = await sendFileToDriveWebhook({
       webhookUrl,
       fileName: cleanFileName,
-      mimeType: invoice.mime_type || 'application/pdf',
+      mimeType: prepared.mimeType,
       base64Data,
       invoiceDate: invoice.invoice_date
     });
