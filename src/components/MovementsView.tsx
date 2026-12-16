@@ -15,6 +15,8 @@ import { printMovementActa } from '../utils/actaPrint';
 
 interface MovementsViewProps {
   movements: ItemMovement[];
+  canEdit: boolean;
+  canDelete: boolean;
   onResolve: (movement: ItemMovement) => void;
   onSignActa: (movement: ItemMovement) => void;
   onDelete: (movement: ItemMovement) => void;
@@ -22,6 +24,8 @@ interface MovementsViewProps {
 
 export const MovementsView: React.FC<MovementsViewProps> = ({
   movements,
+  canEdit,
+  canDelete,
   onResolve,
   onSignActa,
   onDelete
@@ -194,7 +198,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                   <Printer className="w-3.5 h-3.5" />
                   Acta PDF
                 </button>
-                {!m.acta_signed && (
+                {canEdit && !m.acta_signed && (
                   <button
                     onClick={() => onSignActa(m)}
                     className="px-3 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center gap-1.5 shadow-sm transition"
@@ -203,7 +207,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                     Firmar Acta
                   </button>
                 )}
-                {!m.is_resolved && (
+                {canEdit && !m.is_resolved && (
                   <button
                     onClick={() => onResolve(m)}
                     className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 shadow-sm transition"
@@ -212,13 +216,15 @@ export const MovementsView: React.FC<MovementsViewProps> = ({
                     Devuelto
                   </button>
                 )}
-                <button
-                  onClick={() => onDelete(m)}
-                  title="Eliminar registro"
-                  className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 transition"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {canDelete && (
+                  <button
+                    onClick={() => onDelete(m)}
+                    title="Eliminar registro"
+                    className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-slate-800 transition"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
           ))}

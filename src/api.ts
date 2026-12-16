@@ -1,6 +1,7 @@
 import { supabase } from './lib/supabase';
 import type {
   AccessoryCheckItem,
+  AccountingStatus,
   AuditCheck,
   AuditCheckResult,
   AuditSchedule,
@@ -8,6 +9,7 @@ import type {
   Category,
   CategoryStat,
   InventoryItem,
+  InvoiceRecord,
   IsoKpis,
   ItemAttachment,
   ItemDetail,
@@ -15,7 +17,9 @@ import type {
   ItemMovement,
   SoftwareLicense,
   StatsResponse,
-  StatusColor
+  StatusColor,
+  UserProfile,
+  UserRole
 } from './types';
 
 export const CATEGORIES: Category[] = [
@@ -37,6 +41,48 @@ function addDaysIso(baseDate: string, days: number): string {
   const d = new Date(`${baseDate.slice(0, 10)}T12:00:00`);
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const idx = result.indexOf(',');
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function sendFileToDriveWebhook(params: {
+  webhookUrl: string;
+  fileName: string;
+  mimeType: string;
+  base64Data: string;
+  invoiceDate: string;
+}): Promise<{ fileId: string; webViewLink: string }> {
+  const res = await fetch(params.webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      fileName: params.fileName,
+      mimeType: params.mimeType,
+      base64Data: params.base64Data,
+      invoiceDate: params.invoiceDate
+    })
+  });
+  const json = (await res.json()) as {
+    ok?: boolean;
+    fileId?: string;
+    webViewLink?: string;
+    error?: string;
+  };
+  if (!res.ok || !json.ok) {
+    throw new Error(json.error || `Error Drive HTTP ${res.status}`);
+  }
+  return { fileId: json.fileId || '', webViewLink: json.webViewLink || '' };
 }
 
 async function computeNextId(categoryId = '01'): Promise<string> {
@@ -1025,5 +1071,278 @@ export const api = {
       topAssets,
       isoKpis
     };
+  },
+
+  // -------------------------------------------------------------------------
+  // User Profiles & RBAC Roles
+  // -------------------------------------------------------------------------
+  getMyProfile: async (userId: string, email: string): Promise<UserProfile> => {
+    try {
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (error) {
+        return { user_id: userId, email, full_name: '', role: 'admin', active: true };
+      }
+      if (!data) {
+        return { user_id: userId, email, full_name: '', role: 'tecnico', active: true };
+      }
+      return data as UserProfile;
+    } catch {
+      return { user_id: userId, email, full_name: '', role: 'admin', active: true };
+    }
+  },
+
+  getAllUserProfiles: async (): Promise<UserProfile[]> => {
+    const { data, error } = await supabase
+      .from('user_profiles')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (error) return [];
+    return (data || []) as UserProfile[];
+  },
+
+  updateUserProfile: async (
+    userId: string,
+    patch: { role?: UserRole; full_name?: string; active?: boolean }
+  ) => {
+    const { error } = await supabase
+      .from('user_profiles')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('user_id', userId);
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  // -------------------------------------------------------------------------
+  // Google Drive Webhook Setting
+  // -------------------------------------------------------------------------
+  getDriveWebhookUrl: async (): Promise<string> => {
+    try {
+      const { data, error } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('key', 'drive_webhook_url')
+        .maybeSingle();
+      if (error) return '';
+      return data?.value || '';
+    } catch {
+      return '';
+    }
+  },
+
+  saveDriveWebhookUrl: async (url: string) => {
+    const { error } = await supabase.from('app_settings').upsert(
+      {
+        key: 'drive_webhook_url',
+        value: url.trim(),
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'key' }
+    );
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  // -------------------------------------------------------------------------
+  // Invoices & Accounting Receipts (+ Auto-sync to Google Drive)
+  // -------------------------------------------------------------------------
+  getInvoices: async (): Promise<InvoiceRecord[]> => {
+    const { data, error } = await supabase
+      .from('invoices')
+      .select('*')
+      .order('invoice_date', { ascending: false })
+      .order('id', { ascending: false });
+    if (error) return [];
+
+    const rows = (data || []) as InvoiceRecord[];
+    return Promise.all(
+      rows.map(async (inv) => {
+        let signedUrl = '';
+        if (inv.storage_path) {
+          const { data: signed } = await supabase.storage
+            .from(BUCKET_NAME)
+            .createSignedUrl(inv.storage_path, 3600);
+          signedUrl = signed?.signedUrl || '';
+        }
+        return {
+          ...inv,
+          total_pyg: Number(inv.total_pyg || 0),
+          signed_url: signedUrl
+        };
+      })
+    );
+  },
+
+  createInvoice: async (
+    payload: {
+      invoice_number: string;
+      invoice_date: string;
+      supplier_name: string;
+      supplier_ruc: string;
+      category: string;
+      original_currency: string;
+      total_pyg: number;
+      linked_item_id: string | null;
+      notes: string;
+    },
+    file: File | null
+  ): Promise<InvoiceRecord> => {
+    const {
+      data: { user }
+    } = await supabase.auth.getUser();
+
+    let storagePath = '';
+    let fileName = '';
+    let mimeType = '';
+    let base64Data = '';
+
+    if (file) {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      storagePath = `invoices/${payload.invoice_date.slice(0, 7)}/${Date.now()}-${safeName}`;
+      fileName = file.name;
+      mimeType = file.type || 'application/pdf';
+
+      const { error: upErr } = await supabase.storage
+        .from(BUCKET_NAME)
+        .upload(storagePath, file, { contentType: mimeType, upsert: false });
+      throwIfError(upErr);
+
+      base64Data = await blobToBase64(file);
+    }
+
+    const webhookUrl = await api.getDriveWebhookUrl();
+    const initialSyncStatus = !file
+      ? 'not_configured'
+      : webhookUrl
+        ? 'pending'
+        : 'not_configured';
+
+    const { data: created, error } = await supabase
+      .from('invoices')
+      .insert({
+        invoice_number: payload.invoice_number.trim(),
+        invoice_date: payload.invoice_date,
+        supplier_name: payload.supplier_name.trim(),
+        supplier_ruc: payload.supplier_ruc.trim(),
+        category: payload.category,
+        original_currency: payload.original_currency.trim() || 'PYG',
+        total_pyg: Math.max(0, Math.round(Number(payload.total_pyg || 0))),
+        linked_item_id: payload.linked_item_id || null,
+        file_name: fileName,
+        storage_path: storagePath,
+        mime_type: mimeType,
+        drive_sync_status: initialSyncStatus,
+        notes: payload.notes.trim(),
+        uploaded_by: user?.id ?? null
+      })
+      .select('*')
+      .single();
+
+    throwIfError(error);
+    const inv = created as InvoiceRecord;
+
+    if (file && webhookUrl && base64Data) {
+      try {
+        const cleanFileName = `${payload.invoice_date}_${payload.invoice_number.replace(/[^a-zA-Z0-9_-]/g, '_')}_${file.name}`;
+        const driveRes = await sendFileToDriveWebhook({
+          webhookUrl,
+          fileName: cleanFileName,
+          mimeType,
+          base64Data,
+          invoiceDate: payload.invoice_date
+        });
+        await supabase
+          .from('invoices')
+          .update({
+            drive_file_id: driveRes.fileId,
+            drive_web_link: driveRes.webViewLink,
+            drive_sync_status: 'synced',
+            drive_error: ''
+          })
+          .eq('id', inv.id);
+        inv.drive_file_id = driveRes.fileId;
+        inv.drive_web_link = driveRes.webViewLink;
+        inv.drive_sync_status = 'synced';
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Error al subir a Drive';
+        await supabase
+          .from('invoices')
+          .update({ drive_sync_status: 'error', drive_error: msg })
+          .eq('id', inv.id);
+        inv.drive_sync_status = 'error';
+        inv.drive_error = msg;
+      }
+    }
+
+    return inv;
+  },
+
+  retryInvoiceDriveSync: async (invoice: InvoiceRecord) => {
+    const webhookUrl = await api.getDriveWebhookUrl();
+    if (!webhookUrl) {
+      throw new Error('Primero configurá la URL de Google Apps Script en el panel de Google Drive.');
+    }
+    if (!invoice.storage_path) {
+      throw new Error('Esta factura no tiene archivo adjunto para enviar a Drive.');
+    }
+
+    const { data: blob, error: dlErr } = await supabase.storage
+      .from(BUCKET_NAME)
+      .download(invoice.storage_path);
+    throwIfError(dlErr);
+    if (!blob) throw new Error('No se pudo descargar el archivo desde Storage.');
+
+    const base64Data = await blobToBase64(blob);
+    const cleanFileName = `${invoice.invoice_date}_${invoice.invoice_number.replace(/[^a-zA-Z0-9_-]/g, '_')}_${invoice.file_name || 'comprobante.pdf'}`;
+
+    const driveRes = await sendFileToDriveWebhook({
+      webhookUrl,
+      fileName: cleanFileName,
+      mimeType: invoice.mime_type || 'application/pdf',
+      base64Data,
+      invoiceDate: invoice.invoice_date
+    });
+
+    const { error: updErr } = await supabase
+      .from('invoices')
+      .update({
+        drive_file_id: driveRes.fileId,
+        drive_web_link: driveRes.webViewLink,
+        drive_sync_status: 'synced',
+        drive_error: ''
+      })
+      .eq('id', invoice.id);
+    throwIfError(updErr);
+
+    return driveRes;
+  },
+
+  updateInvoiceAccounting: async (
+    id: number,
+    patch: { accounting_status: AccountingStatus; accountant_notes: string }
+  ) => {
+    const { error } = await supabase
+      .from('invoices')
+      .update({
+        accounting_status: patch.accounting_status,
+        accountant_notes: patch.accountant_notes.trim(),
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id);
+    throwIfError(error);
+    return { ok: true };
+  },
+
+  deleteInvoice: async (invoice: InvoiceRecord) => {
+    if (invoice.storage_path) {
+      await supabase.storage.from(BUCKET_NAME).remove([invoice.storage_path]);
+    }
+    const { error } = await supabase.from('invoices').delete().eq('id', invoice.id);
+    throwIfError(error);
+    return { ok: true };
   }
 };

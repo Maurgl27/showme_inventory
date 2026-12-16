@@ -201,4 +201,59 @@ export interface StatsResponse {
   isoKpis?: IsoKpis;
 }
 
-export type TabKey = 'inventory' | 'movements' | 'alerts' | 'licenses' | 'stats' | 'tools';
+export type UserRole = 'admin' | 'tecnico' | 'contador';
+
+export interface UserProfile {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  active: boolean;
+  created_at?: string;
+}
+
+export type InvoiceCategory =
+  | 'Activo Fijo'
+  | 'Servicio / Flete'
+  | 'Mantenimiento'
+  | 'Consumible / Campo'
+  | 'Suscripción / Software'
+  | 'Otro';
+
+export type AccountingStatus = 'Pendiente' | 'Verificada' | 'Observada';
+export type DriveSyncStatus = 'not_configured' | 'pending' | 'synced' | 'error';
+
+export interface InvoiceRecord {
+  id: number;
+  invoice_number: string;
+  invoice_date: string;
+  supplier_name: string;
+  supplier_ruc: string;
+  category: InvoiceCategory | string;
+  original_currency: string;
+  total_pyg: number;
+  linked_item_id: string | null;
+  file_name: string;
+  storage_path: string;
+  mime_type: string;
+  drive_file_id: string;
+  drive_web_link: string;
+  drive_sync_status: DriveSyncStatus;
+  drive_error: string;
+  accounting_status: AccountingStatus;
+  accountant_notes: string;
+  notes: string;
+  uploaded_by?: string | null;
+  created_at?: string;
+  signed_url?: string;
+}
+
+export type TabKey =
+  | 'inventory'
+  | 'movements'
+  | 'alerts'
+  | 'invoices'
+  | 'licenses'
+  | 'stats'
+  | 'tools'
+  | 'users';

@@ -15,11 +15,12 @@ import { formatPYG, formatPercent } from '../utils/format';
 
 interface StatsViewProps {
   stats: StatsResponse | null;
+  canViewCosts: boolean;
 }
 
 const CHART_COLORS = ['#0f766e', '#0284c7', '#4f46e5', '#d97706', '#059669', '#64748b'];
 
-export const StatsView: React.FC<StatsViewProps> = ({ stats }) => {
+export const StatsView: React.FC<StatsViewProps> = ({ stats, canViewCosts }) => {
   if (!stats) {
     return (
       <div className="py-12 text-center text-sm text-slate-400">Cargando estadísticas...</div>
@@ -157,8 +158,12 @@ export const StatsView: React.FC<StatsViewProps> = ({ stats }) => {
                 <th className="py-3 px-6">Categoría de Inventario</th>
                 <th className="py-3 px-4 text-center">Tipos de Ítems</th>
                 <th className="py-3 px-4 text-center">Unidades Totales</th>
-                <th className="py-3 px-4 text-right">Inversión Total (PYG)</th>
-                <th className="py-3 px-6 text-right">% del Inventario</th>
+                {canViewCosts && (
+                  <>
+                    <th className="py-3 px-4 text-right">Inversión Total (PYG)</th>
+                    <th className="py-3 px-6 text-right">% del Inventario</th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
@@ -177,25 +182,29 @@ export const StatsView: React.FC<StatsViewProps> = ({ stats }) => {
                   <td className="py-3.5 px-4 text-center font-mono text-slate-700 dark:text-slate-300">
                     {cat.total_units}
                   </td>
-                  <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900 dark:text-white">
-                    {formatPYG(cat.total_value_pyg)}
-                  </td>
-                  <td className="py-3.5 px-6 text-right">
-                    <div className="inline-flex items-center gap-2.5">
-                      <div className="w-20 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden hidden sm:block">
-                        <div
-                          className="h-full rounded-full"
-                          style={{
-                            width: `${Math.max(2, cat.percentage * 100)}%`,
-                            backgroundColor: CHART_COLORS[idx % CHART_COLORS.length]
-                          }}
-                        />
-                      </div>
-                      <span className="font-mono text-xs font-medium text-slate-600 dark:text-slate-300 w-14 text-right">
-                        {formatPercent(cat.percentage)}
-                      </span>
-                    </div>
-                  </td>
+                  {canViewCosts && (
+                    <>
+                      <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900 dark:text-white">
+                        {formatPYG(cat.total_value_pyg)}
+                      </td>
+                      <td className="py-3.5 px-6 text-right">
+                        <div className="inline-flex items-center gap-2.5">
+                          <div className="w-20 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden hidden sm:block">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${Math.max(2, cat.percentage * 100)}%`,
+                                backgroundColor: CHART_COLORS[idx % CHART_COLORS.length]
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono text-xs font-medium text-slate-600 dark:text-slate-300 w-14 text-right">
+                            {formatPercent(cat.percentage)}
+                          </span>
+                        </div>
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -208,12 +217,16 @@ export const StatsView: React.FC<StatsViewProps> = ({ stats }) => {
                 <td className="py-3.5 px-4 text-center font-mono text-slate-900 dark:text-white">
                   {stats.totalUnits}
                 </td>
-                <td className="py-3.5 px-4 text-right font-mono text-brand-700 dark:text-brand-400">
-                  {formatPYG(stats.totalValuePyg)}
-                </td>
-                <td className="py-3.5 px-6 text-right font-mono text-slate-900 dark:text-white">
-                  100.00%
-                </td>
+                {canViewCosts && (
+                  <>
+                    <td className="py-3.5 px-4 text-right font-mono text-brand-700 dark:text-brand-400">
+                      {formatPYG(stats.totalValuePyg)}
+                    </td>
+                    <td className="py-3.5 px-6 text-right font-mono text-slate-900 dark:text-white">
+                      100.00%
+                    </td>
+                  </>
+                )}
               </tr>
             </tfoot>
           </table>
@@ -260,40 +273,42 @@ export const StatsView: React.FC<StatsViewProps> = ({ stats }) => {
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 shadow-sm">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2 mb-1">
-            <Award className="w-4 h-4 text-amber-500" />
-            Activos de Mayor Valor Patrimonial
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-            Ranking de los 8 equipos e infraestructura de mayor inversión
-          </p>
-          <div className="space-y-3">
-            {stats.topAssets.map((asset, idx) => (
-              <div
-                key={asset.id}
-                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-slate-400">#{idx + 1}</span>
-                    <span className="text-xs font-mono font-semibold text-brand-700 dark:text-brand-400">
-                      {asset.id}
+        {canViewCosts && (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 shadow-sm">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2 mb-1">
+              <Award className="w-4 h-4 text-amber-500" />
+              Activos de Mayor Valor Patrimonial
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+              Ranking de los 8 equipos e infraestructura de mayor inversión
+            </p>
+            <div className="space-y-3">
+              {stats.topAssets.map((asset, idx) => (
+                <div
+                  key={asset.id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono font-bold text-slate-400">#{idx + 1}</span>
+                      <span className="text-xs font-mono font-semibold text-brand-700 dark:text-brand-400">
+                        {asset.id}
+                      </span>
+                    </div>
+                    <p className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate mt-0.5">
+                      {asset.description}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">
+                      {formatPYG(asset.total_cost_pyg)}
                     </span>
                   </div>
-                  <p className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate mt-0.5">
-                    {asset.description}
-                  </p>
                 </div>
-                <div className="text-right shrink-0">
-                  <span className="text-xs font-mono font-bold text-slate-900 dark:text-white">
-                    {formatPYG(asset.total_cost_pyg)}
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

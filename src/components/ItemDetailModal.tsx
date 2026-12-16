@@ -30,6 +30,9 @@ import { printMovementActa } from '../utils/actaPrint';
 interface ItemDetailModalProps {
   itemId: string | null;
   lanUrl: string;
+  canViewCosts: boolean;
+  canEdit: boolean;
+  canMove: boolean;
   onClose: () => void;
   onEdit: (item: InventoryItem) => void;
   onMove: (item: InventoryItem) => void;
@@ -41,6 +44,9 @@ type DetailTab = 'ficha' | 'vida' | 'custodia';
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   itemId,
   lanUrl,
+  canViewCosts,
+  canEdit,
+  canMove,
   onClose,
   onEdit,
   onMove,
@@ -247,26 +253,30 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             {detail && (
               <>
-                <button
-                  onClick={() => {
-                    onClose();
-                    onMove(detail);
-                  }}
-                  title="Registrar acta / movimiento"
-                  className="p-2 rounded-xl text-slate-500 hover:text-sky-700 hover:bg-sky-50 dark:hover:bg-slate-800 transition"
-                >
-                  <ArrowLeftRight className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => {
-                    onClose();
-                    onEdit(detail);
-                  }}
-                  title="Editar activo"
-                  className="p-2 rounded-xl text-slate-500 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-slate-800 transition"
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
+                {canMove && (
+                  <button
+                    onClick={() => {
+                      onClose();
+                      onMove(detail);
+                    }}
+                    title="Registrar acta / movimiento"
+                    className="p-2 rounded-xl text-slate-500 hover:text-sky-700 hover:bg-sky-50 dark:hover:bg-slate-800 transition"
+                  >
+                    <ArrowLeftRight className="w-4 h-4" />
+                  </button>
+                )}
+                {canEdit && (
+                  <button
+                    onClick={() => {
+                      onClose();
+                      onEdit(detail);
+                    }}
+                    title="Editar activo"
+                    className="p-2 rounded-xl text-slate-500 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-slate-800 transition"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                )}
               </>
             )}
             <button
@@ -336,14 +346,18 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
                         <span className="text-[11px] uppercase tracking-wider text-slate-400 block">
-                          Valor Total Neto
+                          {canViewCosts ? 'Valor Total Neto' : 'Cantidad'}
                         </span>
                         <span className="font-mono font-bold text-brand-700 dark:text-brand-400 mt-0.5 block">
-                          {formatPYG(detail.total_cost_pyg)}
+                          {canViewCosts
+                            ? formatPYG(detail.total_cost_pyg)
+                            : `${detail.quantity} ${detail.unit}`}
                         </span>
-                        <span className="text-[11px] text-slate-400">
-                          {detail.quantity} {detail.unit}
-                        </span>
+                        {canViewCosts && (
+                          <span className="text-[11px] text-slate-400">
+                            {detail.quantity} {detail.unit}
+                          </span>
+                        )}
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
                         <span className="text-[11px] uppercase tracking-wider text-slate-400 block">

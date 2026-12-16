@@ -20,6 +20,10 @@ interface InventoryViewProps {
   items: InventoryItem[];
   categories: Category[];
   stats: StatsResponse | null;
+  canViewCosts: boolean;
+  canCreateEdit: boolean;
+  canDelete: boolean;
+  canCreateMovements: boolean;
   onViewDetail: (item: InventoryItem) => void;
   onEditItem: (item: InventoryItem) => void;
   onMoveItem: (item: InventoryItem) => void;
@@ -31,6 +35,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   items,
   categories,
   stats,
+  canViewCosts,
+  canCreateEdit,
+  canDelete,
+  canCreateMovements,
   onViewDetail,
   onEditItem,
   onMoveItem,
@@ -115,21 +123,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Valorización Total
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
-              <Wallet className="w-4 h-4" />
+        {canViewCosts && (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Valorización Total
+              </span>
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
+                <Wallet className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3">
+              <span className="text-xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 font-mono">
+                {formatPYG(stats?.totalValuePyg ?? 0)}
+              </span>
             </div>
           </div>
-          <div className="mt-3">
-            <span className="text-xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 font-mono">
-              {formatPYG(stats?.totalValuePyg ?? 0)}
-            </span>
-          </div>
-        </div>
+        )}
 
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">
           <div className="flex items-center justify-between">
@@ -203,9 +213,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             Mostrando <strong className="text-slate-800 dark:text-slate-200">{filtered.length}</strong> de{' '}
             {items.length} activos ({filteredTotalUnits} unidades)
           </span>
-          <span className="font-mono font-medium text-slate-700 dark:text-slate-300">
-            Subtotal visible: {formatPYG(filteredTotalValue)}
-          </span>
+          {canViewCosts && (
+            <span className="font-mono font-medium text-slate-700 dark:text-slate-300">
+              Subtotal visible: {formatPYG(filteredTotalValue)}
+            </span>
+          )}
         </div>
 
         <div className="overflow-x-auto">
@@ -216,7 +228,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <th className="py-3.5 px-4">Artículo / Activo</th>
                 <th className="py-3.5 px-4 hidden md:table-cell">Categoría</th>
                 <th className="py-3.5 px-4 text-center">Cant.</th>
-                <th className="py-3.5 px-4 text-right">Valor Neto (PYG)</th>
+                {canViewCosts && <th className="py-3.5 px-4 text-right">Valor Neto (PYG)</th>}
                 <th className="py-3.5 px-4">Estado / Ubicación</th>
                 <th className="py-3.5 px-4 text-right">Acciones</th>
               </tr>
@@ -224,7 +236,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400 dark:text-slate-500">
+                  <td colSpan={canViewCosts ? 7 : 6} className="py-12 text-center text-slate-400 dark:text-slate-500">
                     No se encontraron activos con los filtros seleccionados.
                   </td>
                 </tr>
@@ -283,16 +295,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       <span className="text-xs text-slate-400 ml-1">{item.unit}</span>
                     </td>
 
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap align-top">
-                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {formatPYG(item.total_cost_pyg)}
-                      </div>
-                      {item.original_currency && item.original_currency !== 'PYG' && (
-                        <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                          {item.original_currency}
+                    {canViewCosts && (
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap align-top">
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {formatPYG(item.total_cost_pyg)}
                         </div>
-                      )}
-                    </td>
+                        {item.original_currency && item.original_currency !== 'PYG' && (
+                          <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                            {item.original_currency}
+                          </div>
+                        )}
+                      </td>
+                    )}
 
                     <td className="py-3.5 px-4 whitespace-nowrap align-top">
                       <span
@@ -314,13 +328,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => onMoveItem(item)}
-                          title="Cambiar estado / movimiento"
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-sky-700 hover:bg-sky-50 dark:text-slate-400 dark:hover:text-sky-400 dark:hover:bg-slate-800 transition"
-                        >
-                          <ArrowLeftRight className="w-4 h-4" />
-                        </button>
+                        {canCreateMovements && (
+                          <button
+                            onClick={() => onMoveItem(item)}
+                            title="Cambiar estado / movimiento"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-sky-700 hover:bg-sky-50 dark:text-slate-400 dark:hover:text-sky-400 dark:hover:bg-slate-800 transition"
+                          >
+                            <ArrowLeftRight className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           onClick={() => onQuickQr(item)}
                           title="Etiqueta QR"
@@ -328,20 +344,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         >
                           <QrCode className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => onEditItem(item)}
-                          title="Editar activo"
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-amber-700 hover:bg-amber-50 dark:text-slate-400 dark:hover:text-amber-400 dark:hover:bg-slate-800 transition"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => onDeleteItem(item)}
-                          title="Eliminar activo"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-slate-800 transition"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {canCreateEdit && (
+                          <button
+                            onClick={() => onEditItem(item)}
+                            title="Editar activo"
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-amber-700 hover:bg-amber-50 dark:text-slate-400 dark:hover:text-amber-400 dark:hover:bg-slate-800 transition"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => onDeleteItem(item)}
+                            title="Eliminar activo"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-slate-800 transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

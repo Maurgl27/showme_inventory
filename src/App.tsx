@@ -12,7 +12,9 @@ import {
   X,
   LogOut,
   Bell,
-  KeyRound
+  KeyRound,
+  Receipt,
+  Users
 } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import type {
@@ -21,22 +23,28 @@ import type {
   AuditTemplate,
   Category,
   InventoryItem,
+  InvoiceRecord,
   ItemMovement,
   SoftwareLicense,
   StatsResponse,
-  TabKey
+  TabKey,
+  UserProfile,
+  UserRole
 } from './types';
 import { api } from './api';
 import { supabase } from './lib/supabase';
+import { getPermissions, ROLE_LABELS } from './lib/permissions';
 import { computeSystemAlerts } from './utils/alerts';
 import { LoginScreen } from './components/LoginScreen';
 import { SetPasswordScreen } from './components/SetPasswordScreen';
 import { InventoryView } from './components/InventoryView';
 import { MovementsView } from './components/MovementsView';
 import { AlertsAuditView } from './components/AlertsAuditView';
+import { InvoicesView } from './components/InvoicesView';
 import { LicensesOffboardingView } from './components/LicensesOffboardingView';
 import { StatsView } from './components/StatsView';
 import { QrExcelView } from './components/QrExcelView';
+import { UsersRolesView } from './components/UsersRolesView';
 import { ItemFormModal } from './components/ItemFormModal';
 import { MovementModal } from './components/MovementModal';
 import { ItemDetailModal } from './components/ItemDetailModal';
@@ -65,6 +73,11 @@ export default function App() {
   const [auditChecks, setAuditChecks] = useState<AuditCheck[]>([]);
   const [auditTemplates, setAuditTemplates] = useState<AuditTemplate[]>([]);
   const [licenses, setLicenses] = useState<SoftwareLicense[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [driveWebhookUrl, setDriveWebhookUrl] = useState('');
+  const [myProfile, setMyProfile] = useState<UserProfile | null>(null);
+  const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
+  const [rolePreview, setRolePreview] = useState<UserRole | null>(null);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -96,7 +109,16 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     try {
+      const {
+        data: { user }
+      } = await supabase.auth.getUser();
+
+      const profilePromise = user
+        ? api.getMyProfile(user.id, user.email || '')
+        : Promise.resolve(null);
+
       const [
+        profileRes,
         metaRes,
         itemsRes,
         movementsRes,
@@ -104,8 +126,11 @@ export default function App() {
         schedulesRes,
         checksRes,
         templatesRes,
-        licensesRes
+        licensesRes,
+        invoicesRes,
+        driveUrlRes
       ] = await Promise.all([
+        profilePromise,
         api.getMeta(),
         api.getItems(),
         api.getMovements(),
@@ -113,8 +138,19 @@ export default function App() {
         api.getAuditSchedules(),
         api.getAuditChecks(),
         api.getAuditTemplates(),
-        api.getSoftwareLicenses()
+        api.getSoftwareLicenses(),
+        api.getInvoices(),
+        api.getDriveWebhookUrl()
       ]);
+
+      setMyProfile(profileRes);
+      if (profileRes?.role === 'admin') {
+        const profilesList = await api.getAllUserProfiles();
+        setAllProfiles(profilesList);
+      } else {
+        setAllProfiles([]);
+      }
+
       setCategories(metaRes.categories);
       setLanUrl(metaRes.lanUrl || window.location.origin);
       setItems(itemsRes);
@@ -124,12 +160,18 @@ export default function App() {
       setAuditChecks(checksRes);
       setAuditTemplates(templatesRes);
       setLicenses(licensesRes);
+      setInvoices(invoicesRes);
+      setDriveWebhookUrl(driveUrlRes);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Error conectando con Supabase');
     } finally {
       setLoading(false);
     }
   }, [notify]);
+
+  const realRole: UserRole = myProfile?.role || 'admin';
+  const effectiveRole: UserRole = realRole === 'admin' && rolePreview ? rolePreview : realRole;
+  const perms = useMemo(() => getPermissions(effectiveRole), [effectiveRole]);
 
   const systemAlerts = useMemo(
     () =>
@@ -228,17 +270,27 @@ export default function App() {
       badge: stats?.openMovementsCount || undefined
     },
     {
+      key: 'invoices',
+      label: 'Facturas y Drive',
+      icon: <Receipt className="w-4 h-4" />,
+      badge: invoices.length || undefined
+    },
+    {
       key: 'alerts',
       label: 'Alertas y Controles ISO',
       icon: <Bell className="w-4 h-4" />,
       badge: systemAlerts.length || undefined
     },
-    {
-      key: 'licenses',
-      label: 'Licencias y Offboarding',
-      icon: <KeyRound className="w-4 h-4" />,
-      badge: licenses.length || undefined
-    },
+    ...(effectiveRole !== 'tecnico'
+      ? [
+          {
+            key: 'licenses' as TabKey,
+            label: 'Licencias y Offboarding',
+            icon: <KeyRound className="w-4 h-4" />,
+            badge: licenses.length || undefined
+          }
+        ]
+      : []),
     {
       key: 'stats',
       label: 'Resumen y Estadísticas',
@@ -248,7 +300,17 @@ export default function App() {
       key: 'tools',
       label: 'Etiquetas QR y Excel',
       icon: <QrCode className="w-4 h-4" />
-    }
+    },
+    ...(perms.canManageUsers
+      ? [
+          {
+            key: 'users' as TabKey,
+            label: 'Usuarios y Roles',
+            icon: <Users className="w-4 h-4" />,
+            badge: allProfiles.length || undefined
+          }
+        ]
+      : [])
   ];
 
   const pageTitles: Record<TabKey, { title: string; subtitle: string }> = {
@@ -260,6 +322,10 @@ export default function App() {
       title: 'Movimientos, Custodia y Actas Digitales',
       subtitle: 'Registro de entregas, devoluciones, checklist de accesorios y actas imprimibles'
     },
+    invoices: {
+      title: 'Facturas, Comprobantes y Respaldo Google Drive',
+      subtitle: 'Carga centralizada de comprobantes, revisión contable y copia automática en Drive'
+    },
     alerts: {
       title: 'Alertas ISO y Controles Periódicos',
       subtitle: 'Vencimientos de mantenimiento, calibraciones, controles cada X semanas y mini-auditorías'
@@ -270,11 +336,15 @@ export default function App() {
     },
     stats: {
       title: 'Resumen Ejecutivo e Indicadores ISO',
-      subtitle: 'Valorización patrimonial en PYG y metas de mejora continua (ISO 9001 / 27001)'
+      subtitle: 'Valorización patrimonial y metas de mejora continua (ISO 9001 / 27001)'
     },
     tools: {
       title: 'Etiquetas QR e Importación / Exportación Excel',
       subtitle: 'Generación de códigos QR imprimibles y sincronización con planillas .xlsx / .csv'
+    },
+    users: {
+      title: 'Gestión de Usuarios y Niveles de Acceso',
+      subtitle: 'Asignación de roles: Administrador, Técnico de Campo y Contador Externo'
     }
   };
 
@@ -301,6 +371,25 @@ export default function App() {
           notify('Contraseña guardada correctamente.');
         }}
       />
+    );
+  }
+
+  if (myProfile && !myProfile.active) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950">
+        <div className="max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-4 shadow-lg">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">Acceso Suspendido</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Tu cuenta ({session.user.email}) fue desactivada temporalmente por un administrador.
+          </p>
+          <button
+            onClick={handleSignOut}
+            className="px-4 py-2 rounded-xl bg-brand-700 text-white text-xs font-semibold"
+          >
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -359,9 +448,38 @@ export default function App() {
 
         <div className="p-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" title={session.user.email || ''}>
-            <div className="font-semibold text-slate-700 dark:text-slate-200">Sesión activa</div>
-            <div className="truncate font-mono text-[10px] mt-0.5">{session.user.email}</div>
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Sesión activa</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${ROLE_LABELS[effectiveRole].badgeClass}`}
+              >
+                {ROLE_LABELS[effectiveRole].label}
+              </span>
+            </div>
+            <div className="truncate font-mono text-[10px] mt-1">{session.user.email}</div>
           </div>
+
+          {realRole === 'admin' && (
+            <div className="space-y-1">
+              <label className="block text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+                Probar vista como:
+              </label>
+              <select
+                value={rolePreview || 'admin'}
+                onChange={(e) => {
+                  const v = e.target.value as UserRole;
+                  setRolePreview(v === 'admin' ? null : v);
+                  setActiveTab('inventory');
+                }}
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700"
+              >
+                <option value="admin">Administrador (Real)</option>
+                <option value="tecnico">Técnico / Campo (Preview)</option>
+                <option value="contador">Contador Externo (Preview)</option>
+              </select>
+            </div>
+          )}
+
           <button
             onClick={handleSignOut}
             className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 flex items-center justify-center gap-1.5 transition"
@@ -462,16 +580,18 @@ export default function App() {
                 {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
               </button>
 
-              <button
-                onClick={() => {
-                  setEditingItem(null);
-                  setFormOpen(true);
-                }}
-                className="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Nuevo Activo</span>
-              </button>
+              {perms.canCreateEditItems && (
+                <button
+                  onClick={() => {
+                    setEditingItem(null);
+                    setFormOpen(true);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nuevo Activo</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -490,6 +610,10 @@ export default function App() {
                     items={items}
                     categories={categories}
                     stats={stats}
+                    canViewCosts={perms.canViewCosts}
+                    canCreateEdit={perms.canCreateEditItems}
+                    canDelete={perms.canDeleteItems}
+                    canCreateMovements={perms.canCreateMovements}
                     onViewDetail={(item) => setDetailItemId(item.id)}
                     onEditItem={(item) => {
                       setEditingItem(item);
@@ -507,9 +631,26 @@ export default function App() {
                 {activeTab === 'movements' && (
                   <MovementsView
                     movements={movements}
+                    canEdit={perms.canCreateMovements}
+                    canDelete={perms.canDeleteItems}
                     onResolve={handleResolveMovement}
                     onSignActa={handleSignActa}
                     onDelete={handleDeleteMovement}
+                  />
+                )}
+
+                {activeTab === 'invoices' && (
+                  <InvoicesView
+                    invoices={invoices}
+                    items={items}
+                    driveWebhookUrl={driveWebhookUrl}
+                    canUpload={perms.canUploadInvoices}
+                    canVerify={perms.canVerifyInvoices}
+                    canDelete={perms.canDeleteInvoices}
+                    canViewCosts={perms.canViewCosts}
+                    canManageDrive={perms.canManageDrive}
+                    onRefresh={refreshAll}
+                    onNotify={notify}
                   />
                 )}
 
@@ -538,7 +679,9 @@ export default function App() {
                   />
                 )}
 
-                {activeTab === 'stats' && <StatsView stats={stats} />}
+                {activeTab === 'stats' && (
+                  <StatsView stats={stats} canViewCosts={perms.canViewCosts} />
+                )}
 
                 {activeTab === 'tools' && (
                   <QrExcelView
@@ -548,6 +691,15 @@ export default function App() {
                     lanUrl={lanUrl}
                     preselectedId={qrPreselectedId}
                     onImported={refreshAll}
+                    onNotify={notify}
+                  />
+                )}
+
+                {activeTab === 'users' && perms.canManageUsers && (
+                  <UsersRolesView
+                    profiles={allProfiles}
+                    currentUserId={session.user.id}
+                    onRefresh={refreshAll}
                     onNotify={notify}
                   />
                 )}
@@ -582,6 +734,9 @@ export default function App() {
       <ItemDetailModal
         itemId={detailItemId}
         lanUrl={lanUrl}
+        canViewCosts={perms.canViewCosts}
+        canEdit={perms.canCreateEditItems}
+        canMove={perms.canCreateMovements}
         onClose={() => setDetailItemId(null)}
         onEdit={(item) => {
           setEditingItem(item);
