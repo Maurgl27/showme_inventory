@@ -198,7 +198,12 @@ export default function App() {
     const {
       data: { subscription }
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      setSession(nextSession);
+      setSession((prev) => {
+        if (prev?.user?.id === nextSession?.user?.id && prev?.access_token === nextSession?.access_token) {
+          return prev;
+        }
+        return nextSession;
+      });
       setAuthLoading(false);
       if (event === 'PASSWORD_RECOVERY') {
         setNeedsPasswordSetup(true);
@@ -208,8 +213,10 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
+  const sessionUserId = session?.user?.id ?? null;
+
   useEffect(() => {
-    if (!session) return;
+    if (!sessionUserId) return;
     setLoading(true);
     refreshAll();
     // Deep link from scanned QR code (?item=SW-01-0001)
@@ -218,7 +225,7 @@ export default function App() {
     if (linkedItem) {
       setDetailItemId(linkedItem);
     }
-  }, [session, refreshAll]);
+  }, [sessionUserId, refreshAll]);
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();

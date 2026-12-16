@@ -483,9 +483,19 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
               <label className="block text-[11px] font-medium text-slate-500 mb-1">
                 Archivo PDF o Foto de Factura
               </label>
-              <label className="w-full px-3 py-2 rounded-xl border border-dashed border-brand-400 dark:border-brand-700 bg-brand-50/40 dark:bg-brand-950/20 text-xs font-medium text-brand-800 dark:text-brand-300 flex items-center justify-center gap-2 cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
-                <span className="truncate">{file ? file.name : 'Seleccionar PDF o Imagen...'}</span>
+              <label
+                className={`w-full px-3 py-2 rounded-xl border border-dashed text-xs font-medium flex items-center justify-center gap-2 cursor-pointer transition ${
+                  file
+                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                    : 'border-brand-400 dark:border-brand-700 bg-brand-50/40 dark:bg-brand-950/20 text-brand-800 dark:text-brand-300'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {file
+                    ? `✓ ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)`
+                    : 'Seleccionar PDF o Imagen...'}
+                </span>
                 <input
                   type="file"
                   accept="image/*,.pdf"
